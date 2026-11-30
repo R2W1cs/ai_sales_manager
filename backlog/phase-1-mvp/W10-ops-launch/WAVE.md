@@ -1,7 +1,7 @@
 ---
 id: W10
 phase: phase-1-mvp
-status: pending
+status: in_progress
 ---
 
 # W10 — Ops and launch gate
