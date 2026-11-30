@@ -9,6 +9,7 @@ import { FeedbackController } from "./feedback/feedback.controller";
 import { FeedbackService } from "./feedback/feedback.service";
 import { AiGatewayService } from "./gateway/ai-gateway.service";
 import { ModelFallbackService } from "./gateway/model-fallback.service";
+import { ReplyCacheService } from "./gateway/reply-cache.service";
 import { GuardrailsService } from "./guardrails/guardrails.service";
 import { BriefingGeneratorService } from "./handoff/briefing-generator.service";
 import { HandoffService } from "./handoff/handoff.service";
@@ -55,6 +56,7 @@ import { StockCheckTool } from "./tools/stock-check.tool";
     OrchestratorService,
     ReplyModeService,
     ModelFallbackService,
+    ReplyCacheService,
     BriefingGeneratorService,
     HandoffService,
     PurchaseHandoffService,
@@ -78,6 +80,7 @@ import { StockCheckTool } from "./tools/stock-check.tool";
     OrchestratorService,
     ReplyModeService,
     ModelFallbackService,
+    ReplyCacheService,
     BriefingGeneratorService,
     HandoffService,
     PurchaseHandoffService,
