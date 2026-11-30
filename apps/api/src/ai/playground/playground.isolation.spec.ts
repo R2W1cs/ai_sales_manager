@@ -32,6 +32,12 @@ describe("Playground Sandbox Isolation & Tool Boundary Suite", () => {
       } as any,
       undefined,
       prismaMock as any,
+      undefined,
+      undefined,
+      {
+        get: jest.fn().mockResolvedValue(null),
+        set: jest.fn().mockResolvedValue(false),
+      } as any,
     );
 
     service = new PlaygroundService(orchestratorService, undefined, prismaMock as any);

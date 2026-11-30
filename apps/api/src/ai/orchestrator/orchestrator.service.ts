@@ -17,6 +17,7 @@ import {
   calculateModelCost,
 } from "../gateway/ai-gateway.service";
 import { ModelFallbackService } from "../gateway/model-fallback.service";
+import { ReplyCacheService } from "../gateway/reply-cache.service";
 import { IntentClassifierService, type CanonicalIntent } from "../intent/intent-classifier.service";
 import { isTunisianDialect } from "../intent/rule-intent-classifier";
 import { sanitizeObservabilityData, sanitizeText } from "../observability/observability.service";
@@ -90,6 +91,7 @@ export class OrchestratorService {
   private readonly prisma: PrismaClient;
   private readonly aiGateway: AiGatewayService;
   private readonly modelFallback: ModelFallbackService;
+  private readonly replyCache: ReplyCacheService;
 
   constructor(
     private readonly promptBuilder: PromptBuilderService,
@@ -101,10 +103,12 @@ export class OrchestratorService {
     @Optional() prismaClient?: PrismaClient,
     @Optional() aiGateway?: AiGatewayService,
     @Optional() modelFallback?: ModelFallbackService,
+    @Optional() replyCache?: ReplyCacheService,
   ) {
     this.prisma = prismaClient ?? defaultPrisma;
     this.aiGateway = aiGateway ?? new AiGatewayService();
     this.modelFallback = modelFallback ?? new ModelFallbackService(this.aiGateway);
+    this.replyCache = replyCache ?? new ReplyCacheService();
   }
 
   /**
@@ -504,6 +508,7 @@ export class OrchestratorService {
     const modelsAttempted: string[] = [];
 
     const generationResult = await this.generateResponseWithFallbacks({
+      businessId,
       promptData,
       primaryModel,
       fallbackModel,
@@ -736,6 +741,7 @@ export class OrchestratorService {
    * Multi-provider generation with 15s timeouts and fallback progression (15 §11 & 11 §9.5)
    */
   private async generateResponseWithFallbacks(params: {
+    businessId: string;
     promptData: BuiltPrompt;
     primaryModel: string;
     fallbackModel: string;
@@ -758,8 +764,10 @@ export class OrchestratorService {
     tokensOutput: number;
     estimatedCostUsd: number;
     handoffReason?: "integration_failure" | "ai_timeout";
+    fromCache?: boolean;
   }> {
     const {
+      businessId,
       promptData,
       primaryModel,
       fallbackModel,
@@ -776,6 +784,33 @@ export class OrchestratorService {
       modelsAttempted,
     } = params;
 
+    const cacheLookup = {
+      businessId,
+      question: inboundText,
+      contextFingerprint: toolResultsSummary,
+    };
+
+    // Same question + same tool/catalog snapshot → reuse reply (zero LLM cost).
+    if (!isHumanRequest && inboundText.trim()) {
+      const cached = await this.replyCache.get(cacheLookup);
+      if (cached?.text.trim()) {
+        modelsAttempted.push("reply_cache");
+        logger.info(
+          { businessId, model: cached.model },
+          "AI reply served from Redis cache; skipped provider call",
+        );
+        return {
+          text: cached.text,
+          model: cached.model,
+          provider: cached.provider,
+          tokensInput: 0,
+          tokensOutput: 0,
+          estimatedCostUsd: 0,
+          fromCache: true,
+        };
+      }
+    }
+
     const candidateModels = [primaryModel, fallbackModel, DEFAULT_FALLBACK_2_MODEL];
 
     if (this.aiGateway.isConfigured()) {
@@ -791,6 +826,13 @@ export class OrchestratorService {
       modelsAttempted.push(...result.modelsAttempted);
 
       if (result.generation) {
+        if (!isHumanRequest) {
+          await this.replyCache.set(cacheLookup, {
+            text: result.generation.text,
+            model: result.generation.model,
+            provider: result.generation.provider,
+          });
+        }
         return {
           text: result.generation.text,
           model: result.generation.model,
@@ -825,6 +867,13 @@ export class OrchestratorService {
         });
 
         if (generated && generated.text.trim().length > 0) {
+          if (!isHumanRequest) {
+            await this.replyCache.set(cacheLookup, {
+              text: generated.text,
+              model: generated.model,
+              provider: generated.provider,
+            });
+          }
           return generated;
         }
       } catch (err) {
@@ -849,11 +898,20 @@ export class OrchestratorService {
 
     const tokensOutput = Math.ceil(fallbackText.length / 4);
     const estimatedCostUsd = this.calculateCost(primaryModel, tokensInput, tokensOutput);
+    const offlineProvider = this.resolveProviderName(primaryModel);
+
+    if (!isHumanRequest && fallbackText.trim()) {
+      await this.replyCache.set(cacheLookup, {
+        text: fallbackText,
+        model: primaryModel,
+        provider: offlineProvider,
+      });
+    }
 
     return {
       text: fallbackText,
       model: primaryModel,
-      provider: this.resolveProviderName(primaryModel),
+      provider: offlineProvider,
       tokensInput,
       tokensOutput,
       estimatedCostUsd,
