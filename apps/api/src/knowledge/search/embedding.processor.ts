@@ -9,7 +9,7 @@ import {
 import { Queue, Worker, type Job } from "bullmq";
 
 import { logger } from "../../lib/logger";
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import {
   type EmbeddingService,
   EmbeddingService as EmbeddingServiceRef,
@@ -43,6 +43,10 @@ export class EmbeddingProcessor implements OnModuleInit, OnModuleDestroy {
       this.queue ??= new Queue<GenerateEmbeddingsJobData>(GENERATE_EMBEDDINGS_QUEUE, {
         connection,
       });
+
+      if (!areWorkersEnabled()) {
+        return;
+      }
 
       this.worker = new Worker<GenerateEmbeddingsJobData>(
         GENERATE_EMBEDDINGS_QUEUE,

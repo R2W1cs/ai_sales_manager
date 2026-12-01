@@ -12,7 +12,7 @@ import Redis, { type Redis as RedisClient } from "ioredis";
 import { env } from "@app/shared/server";
 
 import { logger } from "../../lib/logger";
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import {
   type CatalogIndexerService,
   CatalogIndexerService as CatalogIndexerServiceRef,
@@ -51,30 +51,37 @@ export class CatalogIndexerProcessor implements OnModuleInit, OnModuleDestroy {
         connection,
       });
 
-      this.worker = new Worker<SyncProductEmbeddingJobData>(
-        SYNC_PRODUCT_EMBEDDING_QUEUE,
-        async (job: Job<SyncProductEmbeddingJobData>) => {
-          return this.processJob(job);
-        },
-        {
-          connection,
-          concurrency: 5,
-        },
-      );
-
-      this.worker.on("completed", (job) => {
-        logger.info(
-          { jobId: job.id, businessId: job.data.businessId, productId: job.data.productId },
-          "Catalog product embedding sync job completed",
+      if (areWorkersEnabled()) {
+        this.worker = new Worker<SyncProductEmbeddingJobData>(
+          SYNC_PRODUCT_EMBEDDING_QUEUE,
+          async (job: Job<SyncProductEmbeddingJobData>) => {
+            return this.processJob(job);
+          },
+          {
+            connection,
+            concurrency: 5,
+          },
         );
-      });
 
-      this.worker.on("failed", (job, err) => {
-        logger.error(
-          { jobId: job?.id, businessId: job?.data.businessId, productId: job?.data.productId, err },
-          "Catalog product embedding sync job failed",
-        );
-      });
+        this.worker.on("completed", (job) => {
+          logger.info(
+            { jobId: job.id, businessId: job.data.businessId, productId: job.data.productId },
+            "Catalog product embedding sync job completed",
+          );
+        });
+
+        this.worker.on("failed", (job, err) => {
+          logger.error(
+            {
+              jobId: job?.id,
+              businessId: job?.data.businessId,
+              productId: job?.data.productId,
+              err,
+            },
+            "Catalog product embedding sync job failed",
+          );
+        });
+      }
 
       if (!this.redisClient) {
         const redisUrl = env.REDIS_URL;

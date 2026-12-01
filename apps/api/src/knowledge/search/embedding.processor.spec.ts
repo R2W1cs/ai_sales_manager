@@ -3,6 +3,7 @@ import type { Job } from "bullmq";
 
 jest.mock("../../lib/queue.js", () => ({
   connection: {},
+  areWorkersEnabled: () => true,
 }));
 
 jest.mock("bullmq", () => {
