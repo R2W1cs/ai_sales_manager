@@ -7,8 +7,10 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
+import { GUARDS_METADATA } from "@nestjs/common/constants";
 import type { PrismaClient } from "@prisma/client";
 
+import { AuthThrottlerGuard } from "../../auth";
 import { BusinessesController } from "./businesses.controller";
 import { BusinessesService } from "./businesses.service";
 
@@ -513,6 +515,62 @@ describe("Business workspace creation (`POST /businesses`) + seed agent, ai_sett
     await expect(
       controller.createBusiness({ name: "" } as any, req, "idempotency-key-test-5"),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it("Security: POST /businesses is rate-limited by AuthThrottlerGuard and scopes idempotency by user", async () => {
+    /* oxlint-disable typescript/unbound-method */
+    const guards = Reflect.getMetadata(
+      GUARDS_METADATA,
+      BusinessesController.prototype.createBusiness,
+    );
+    /* oxlint-enable typescript/unbound-method */
+    expect(guards).toEqual([AuthThrottlerGuard]);
+
+    prismaMock.idempotencyKey.findFirst.mockResolvedValue(null);
+    prismaMock.role.findFirst.mockResolvedValue({ id: "role-owner", name: "owner" });
+    prismaMock.business.create.mockResolvedValue({
+      id: "biz-scoped",
+      name: "Scoped Store",
+      industry: "fashion",
+      country: "TN",
+      default_language: "fr",
+      timezone: "Africa/Tunis",
+      currency: "TND",
+      settings: {},
+      created_at: new Date(),
+    });
+    prismaMock.businessMember.create.mockResolvedValue({
+      id: "mem-scoped",
+      business_id: "biz-scoped",
+      user_id: "user-A",
+      role_id: "role-owner",
+      joined_at: new Date(),
+      role: { name: "owner" },
+    });
+    prismaMock.aiAgent.create.mockResolvedValue({
+      id: "ag-1",
+      business_id: "biz-scoped",
+      name: "Sales Assistant",
+      language: "fr",
+      confidence_threshold: "0.65",
+      enabled: true,
+    });
+    prismaMock.aiSettings.create.mockResolvedValue({});
+    prismaMock.businessRule.createMany.mockResolvedValue({ count: 3 });
+    prismaMock.businessOnboarding.create.mockResolvedValue({
+      business_id: "biz-scoped",
+      business_created: true,
+    });
+
+    await controller.createBusiness(
+      { name: "Scoped Store" },
+      { headers: { authorization: createValidAuthHeader("user-A") } } as any,
+      "shared-key-1",
+    );
+
+    expect(prismaMock.idempotencyKey.findFirst).toHaveBeenCalledWith({
+      where: { key: "user-A:shared-key-1" },
+    });
   });
 });
 

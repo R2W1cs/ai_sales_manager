@@ -24,6 +24,7 @@ import {
   registerLocalRevocationListener,
   resolveBetterAuthSession,
 } from "../auth";
+import { corsOrigins } from "../bootstrap";
 import { logger } from "../lib/logger";
 import { prisma as defaultPrisma } from "../lib/prisma";
 import { InjectPrisma, type PrismaClient } from "../platform/core/prisma.token";
@@ -303,8 +304,9 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnModuleDestroy 
       {
         path: "/socket.io",
         cors: {
-          origin: "*",
+          origin: corsOrigins(),
           methods: ["GET", "POST"],
+          credentials: true,
         },
         ...options,
       },
@@ -359,6 +361,15 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnModuleDestroy 
     const handshakeAuth = socket.handshake.auth ?? {};
     const headers = socket.handshake.headers ?? {};
     const query = socket.handshake.query ?? {};
+
+    const rawOrigin = headers.origin;
+    const originValue = Array.isArray(rawOrigin) ? rawOrigin[0] : rawOrigin;
+    if (typeof originValue === "string" && originValue.trim().length > 0) {
+      const normalizedOrigin = originValue.trim().replace(/\/$/, "");
+      if (!new Set(corsOrigins()).has(normalizedOrigin)) {
+        throw new Error("Forbidden: Untrusted WebSocket origin");
+      }
+    }
 
     let businessId: string | undefined;
     if (typeof handshakeAuth.businessId === "string" && handshakeAuth.businessId) {
@@ -594,7 +605,9 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnModuleDestroy 
   }
 
   disconnectUserFromBusiness(businessId: string, userId: string): void {
-    void publishAuthRevocation({ type: "member_removed", userId, businessId });
+    void publishAuthRevocation({ type: "member_removed", userId, businessId }).catch((err) => {
+      logger.warn({ err, businessId, userId }, "Failed to publish member_removed revocation");
+    });
     if (!this.io) return;
     try {
       const userRoom = REALTIME_ROOMS.user(userId);

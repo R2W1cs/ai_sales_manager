@@ -50,36 +50,48 @@ jest.mock("../../src/lib/prisma", () => {
 import { AppController } from "../../src/app.controller";
 import { AppService } from "../../src/app.service";
 import { BetterAuthController } from "../../src/auth/better-auth/better-auth.controller";
-import { signJwt } from "../../src/auth/core/auth.service";
-import {
-  getClearCookieOptions,
-  getRefreshCookieOptions,
-  REFRESH_COOKIE_NAME,
-} from "../../src/auth/core/refresh";
 import { AuthThrottlerGuard } from "../../src/auth/guards/auth-throttler.guard";
 import type { HttpReply, HttpRequest } from "../../src/platform/core/http";
 import { TenantGuard } from "../../src/platform/security/tenant.guard";
+import { signJwt } from "../test-helpers";
 import { findCookie, startHttpApp, type HttpTestApp } from "./harness";
 
 const FOURTEEN_DAYS_SECONDS = 14 * 24 * 60 * 60;
+const REFRESH_COOKIE_NAME = "aisales_refresh";
 const TEST_SECRET = "test-access-secret-min-32-chars-long-xyz";
+
+const refreshCookieOptions = {
+  httpOnly: true,
+  secure: false,
+  sameSite: "lax" as const,
+  path: "/api/v1/auth",
+  maxAge: FOURTEEN_DAYS_SECONDS,
+};
+
+const clearCookieOptions = {
+  httpOnly: true,
+  secure: false,
+  sameSite: "lax" as const,
+  path: "/api/v1/auth",
+  maxAge: 0,
+};
 
 @Controller("__fastify")
 class FastifyProbeController {
   @Post("cookie")
   @HttpCode(HttpStatus.OK)
-  setCookie(@Req() req: HttpRequest, @Res({ passthrough: true }) res: HttpReply): { ok: boolean } {
-    res.setCookie(REFRESH_COOKIE_NAME, "refresh-token-value", getRefreshCookieOptions(req));
+  setCookie(@Req() _req: HttpRequest, @Res({ passthrough: true }) res: HttpReply): { ok: boolean } {
+    res.setCookie(REFRESH_COOKIE_NAME, "refresh-token-value", refreshCookieOptions);
     return { ok: true };
   }
 
   @Post("cookie/clear")
   @HttpCode(HttpStatus.OK)
   clearCookie(
-    @Req() req: HttpRequest,
+    @Req() _req: HttpRequest,
     @Res({ passthrough: true }) res: HttpReply,
   ): { ok: boolean } {
-    res.clearCookie(REFRESH_COOKIE_NAME, getClearCookieOptions(req));
+    res.clearCookie(REFRESH_COOKIE_NAME, clearCookieOptions);
     return { ok: true };
   }
 

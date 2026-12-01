@@ -58,6 +58,7 @@ export const serverEnvSchema = z
      * (only evaluated when TRUST_PROXY is enabled).
      */
     TRUSTED_PROXIES: nonempty.optional(),
+    ALLOW_SELF_SERVICE_BUSINESS_CREATION: envFlag.optional(),
 
     AI_GATEWAY_API_KEY: nonempty.optional(),
     VERCEL_OIDC_TOKEN: nonempty.optional(),
@@ -119,6 +120,50 @@ export const serverEnvSchema = z
       });
     }
 
+    if (!ctx.value.ENCRYPTION_KEY) {
+      ctx.issues.push({
+        code: "custom",
+        input: ctx.value,
+        path: ["ENCRYPTION_KEY"],
+        message:
+          "Production ENCRYPTION_KEY is required (min 32 characters, distinct from BETTER_AUTH_SECRET)",
+      });
+    } else if (ctx.value.ENCRYPTION_KEY === ctx.value.BETTER_AUTH_SECRET) {
+      ctx.issues.push({
+        code: "custom",
+        input: ctx.value,
+        path: ["ENCRYPTION_KEY"],
+        message: "Production ENCRYPTION_KEY must be distinct from BETTER_AUTH_SECRET",
+      });
+    }
+
+    if (!ctx.value.RESEND_API_KEY) {
+      ctx.issues.push({
+        code: "custom",
+        input: ctx.value,
+        path: ["RESEND_API_KEY"],
+        message: "Production RESEND_API_KEY is required for verification, reset, and invite emails",
+      });
+    }
+
+    if (!ctx.value.BETTER_AUTH_URL.startsWith("https://")) {
+      ctx.issues.push({
+        code: "custom",
+        input: ctx.value,
+        path: ["BETTER_AUTH_URL"],
+        message: "Production BETTER_AUTH_URL must use https://",
+      });
+    }
+
+    if (!ctx.value.PUBLIC_APP_URL.startsWith("https://")) {
+      ctx.issues.push({
+        code: "custom",
+        input: ctx.value,
+        path: ["PUBLIC_APP_URL"],
+        message: "Production PUBLIC_APP_URL must use https://",
+      });
+    }
+
     if (ctx.value.EMAIL_TRANSPORT === "console") {
       ctx.issues.push({
         code: "custom",
@@ -154,6 +199,7 @@ export const clientEnvSchema = z
     PORT: z.coerce.number().int().positive().default(3000),
     NEXT_PUBLIC_API_URL: z.url().default("http://localhost:4000"),
     NEXT_PUBLIC_WS_URL: z.url().default("http://localhost:4000"),
+    NEXT_PUBLIC_SOCKET_URL: z.url().optional(),
     NEXT_PUBLIC_SERVER_URL: z.url().default("http://localhost:3000"),
   })
   .superRefine((data, ctx) => {

@@ -95,13 +95,23 @@ describe("parseServerEnv", () => {
     }
   });
 
+  const validProdEnv = {
+    ...validServerEnv,
+    NODE_ENV: "production",
+    BETTER_AUTH_SECRET: "prod-better-auth-secret-32-chars-minimum-value!",
+    ENCRYPTION_KEY: "prod-encryption-key-32-chars-distinct-from-auth!",
+    RESEND_API_KEY: "re_prod_1234567890",
+    BETTER_AUTH_URL: "https://api.example.com",
+    PUBLIC_APP_URL: "https://app.example.com",
+    CORS_ORIGIN: "https://app.example.com",
+    PUBLIC_API_URL: "https://api.example.com",
+  } as const;
+
   it("requires paired S3 keys in production", () => {
     expect(() =>
       parseServerEnv(
         {
-          ...validServerEnv,
-          NODE_ENV: "production",
-          BETTER_AUTH_SECRET: "prod-better-auth-secret-32-chars-minimum-value!",
+          ...validProdEnv,
           S3_ACCESS_KEY_ID: "minioadmin",
         },
         { skip: false },
@@ -110,21 +120,46 @@ describe("parseServerEnv", () => {
   });
 
   it("allows production without S3 keys (IAM task role)", () => {
-    const env = parseServerEnv(
-      {
-        ...validServerEnv,
-        NODE_ENV: "production",
-        BETTER_AUTH_SECRET: "prod-better-auth-secret-32-chars-minimum-value!",
-      },
-      { skip: false },
-    );
+    const env = parseServerEnv(validProdEnv, { skip: false });
     expect(env.S3_ACCESS_KEY_ID).toBeUndefined();
   });
 
   it("rejects the local fallback BETTER_AUTH_SECRET in production", () => {
     expect(() =>
-      parseServerEnv({ ...validServerEnv, NODE_ENV: "production" }, { skip: false }),
+      parseServerEnv(
+        { ...validProdEnv, BETTER_AUTH_SECRET: validServerEnv.BETTER_AUTH_SECRET },
+        { skip: false },
+      ),
     ).toThrow(/BETTER_AUTH_SECRET/);
+  });
+
+  it("requires distinct ENCRYPTION_KEY, RESEND_API_KEY, and https URLs in production", () => {
+    const { ENCRYPTION_KEY: _e, ...noEnc } = validProdEnv;
+    expect(() => parseServerEnv(noEnc, { skip: false })).toThrow(/ENCRYPTION_KEY/);
+
+    expect(() =>
+      parseServerEnv(
+        { ...validProdEnv, ENCRYPTION_KEY: validProdEnv.BETTER_AUTH_SECRET },
+        { skip: false },
+      ),
+    ).toThrow(/ENCRYPTION_KEY/);
+
+    const { RESEND_API_KEY: _r, ...noResend } = validProdEnv;
+    expect(() => parseServerEnv(noResend, { skip: false })).toThrow(/RESEND_API_KEY/);
+
+    expect(() =>
+      parseServerEnv(
+        { ...validProdEnv, BETTER_AUTH_URL: "http://api.example.com" },
+        { skip: false },
+      ),
+    ).toThrow(/BETTER_AUTH_URL/);
+
+    expect(() =>
+      parseServerEnv(
+        { ...validProdEnv, PUBLIC_APP_URL: "http://app.example.com" },
+        { skip: false },
+      ),
+    ).toThrow(/PUBLIC_APP_URL/);
   });
 
   it("allows EMAIL_TRANSPORT=console in development and rejects it in production", () => {
@@ -137,9 +172,7 @@ describe("parseServerEnv", () => {
     expect(() =>
       parseServerEnv(
         {
-          ...validServerEnv,
-          NODE_ENV: "production",
-          BETTER_AUTH_SECRET: "prod-better-auth-secret-32-chars-minimum-value!",
+          ...validProdEnv,
           EMAIL_TRANSPORT: "console",
         },
         { skip: false },

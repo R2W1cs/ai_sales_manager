@@ -1,11 +1,40 @@
-import { Injectable, NotFoundException, Optional } from "@nestjs/common";
-import type { PrismaClient } from "@prisma/client";
+import * as crypto from "node:crypto";
+
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from "@nestjs/common";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { z } from "zod";
 
 import type { PlatformOnboardingSummaryDto, PlatformPendingInvitationDto } from "@app/shared";
 
+import { publishAuthRevocation } from "../auth";
+import { AuditService } from "../businesses";
 import { prisma } from "../lib/prisma";
+import { toValidationException } from "../platform/core/errors";
 import { toPendingInvitationDto } from "./platform-provisioning.service";
 import { fillDailySeries, toCountMap } from "./platform-series";
+
+const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
+const ResetMemberMfaSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Reason must be at least 5 characters")
+    .max(500, "Reason must be at most 500 characters"),
+});
+
+export interface ResetMemberMfaResponse {
+  reset: boolean;
+  businessId: string;
+  userId: string;
+  sessionsRevoked: number;
+}
 
 export interface PlatformBusinessRow {
   id: string;
@@ -82,7 +111,13 @@ export interface PlatformBusinessDetail {
     orders: number;
   };
   onboarding: PlatformOnboardingSummaryDto | null;
-  members: { name: string; email: string; role: string }[];
+  members: {
+    userId: string;
+    name: string;
+    email: string;
+    role: string;
+    twoFactorEnabled: boolean;
+  }[];
   pendingInvitations: PlatformPendingInvitationDto[];
   channels: { channel: string; displayName: string | null; status: string }[];
   recentConversations: {
@@ -99,7 +134,10 @@ export interface PlatformBusinessDetail {
 export class PlatformAdminService {
   private readonly prisma: PrismaClient;
 
-  constructor(@Optional() prismaClient?: PrismaClient) {
+  constructor(
+    @Optional() private readonly auditService?: AuditService,
+    @Optional() prismaClient?: PrismaClient,
+  ) {
     this.prisma = prismaClient ?? prisma;
   }
 
@@ -356,9 +394,11 @@ export class PlatformAdminService {
           }
         : null,
       members: business.members.map((member) => ({
+        userId: member.user.id,
         name: member.user.name,
         email: member.user.email,
         role: member.role.name,
+        twoFactorEnabled: Boolean(member.user.twoFactorEnabled),
       })),
       pendingInvitations: pendingInvites.map(toPendingInvitationDto),
       channels: business.channel_accounts.map((account) => ({
@@ -375,6 +415,189 @@ export class PlatformAdminService {
         lastMessageAt: conversation.last_message_at?.toISOString() ?? null,
       })),
     };
+  }
+
+  /**
+   * Break-glass operator MFA reset: clears TOTP credentials/backup codes,
+   * disables twoFactorEnabled, revokes all active sessions, records a mandatory
+   * audit trail entry, and publishes real-time session revocation.
+   */
+  async resetMemberMfa(
+    businessId: string,
+    targetUserId: string,
+    actorUserId: string,
+    rawBody: unknown,
+    idempotencyKey: string,
+  ): Promise<ResetMemberMfaResponse> {
+    const parsed = ResetMemberMfaSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw toValidationException(parsed.error);
+    }
+
+    if (targetUserId === actorUserId) {
+      throw new ForbiddenException({
+        error: {
+          code: "forbidden",
+          message: "Break-glass MFA reset is not permitted for self or platform operators",
+        },
+      });
+    }
+
+    const { reason } = parsed.data;
+    const scopedKey = `platform:mfa-reset:${targetUserId}:${idempotencyKey}`;
+    const requestHash = crypto
+      .createHash("sha256")
+      .update(JSON.stringify({ businessId, targetUserId, reason }))
+      .digest("hex");
+
+    const existingIdempotency = await this.prisma.idempotencyKey.findUnique({
+      where: {
+        business_id_key: {
+          business_id: businessId,
+          key: scopedKey,
+        },
+      },
+    });
+
+    if (existingIdempotency) {
+      if (existingIdempotency.request_hash !== requestHash) {
+        throw new ConflictException({
+          error: {
+            code: "idempotency_key_conflict",
+            message: "Idempotency key already used with different payload",
+          },
+        });
+      }
+      if (existingIdempotency.response_body) {
+        return existingIdempotency.response_body as unknown as ResetMemberMfaResponse;
+      }
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const activeBusiness = await tx.business.findFirst({
+        where: {
+          id: businessId,
+          deleted_at: null,
+        },
+        select: { id: true },
+      });
+
+      if (!activeBusiness) {
+        throw new NotFoundException({
+          error: {
+            code: "not_found",
+            message: "Active business not found",
+          },
+        });
+      }
+
+      const authoritativeMember = await tx.member.findFirst({
+        where: {
+          organizationId: businessId,
+          userId: targetUserId,
+        },
+        select: { id: true },
+      });
+
+      const membership = await tx.businessMember.findFirst({
+        where: {
+          business_id: businessId,
+          user_id: targetUserId,
+          removed_at: null,
+        },
+        include: {
+          user: {
+            select: {
+              id: true,
+              twoFactorEnabled: true,
+              platform_admin: true,
+            },
+          },
+        },
+      });
+
+      if (!authoritativeMember || !membership) {
+        throw new NotFoundException({
+          error: {
+            code: "not_found",
+            message: "Active business membership not found for user",
+          },
+        });
+      }
+
+      if (targetUserId === actorUserId || membership.user.platform_admin) {
+        throw new ForbiddenException({
+          error: {
+            code: "forbidden",
+            message: "Break-glass MFA reset is not permitted for self or platform operators",
+          },
+        });
+      }
+
+      await tx.twoFactor.deleteMany({
+        where: { userId: targetUserId },
+      });
+
+      await tx.user.update({
+        where: { id: targetUserId },
+        data: { twoFactorEnabled: false },
+      });
+
+      const deletedSessions = await tx.session.deleteMany({
+        where: { userId: targetUserId },
+      });
+
+      const response: ResetMemberMfaResponse = {
+        reset: true,
+        businessId,
+        userId: targetUserId,
+        sessionsRevoked: deletedSessions.count,
+      };
+
+      if (this.auditService) {
+        await this.auditService.record(
+          {
+            business_id: businessId,
+            actor_user_id: actorUserId,
+            action: "operator.member.mfa_reset",
+            entity_type: "business_member",
+            entity_id: membership.id,
+            payload: {
+              before: {
+                userId: targetUserId,
+                twoFactorEnabled: Boolean(membership.user.twoFactorEnabled),
+              },
+              after: {
+                userId: targetUserId,
+                twoFactorEnabled: false,
+              },
+              reason,
+            },
+          },
+          tx,
+        );
+      }
+
+      await tx.idempotencyKey.create({
+        data: {
+          business_id: businessId,
+          key: scopedKey,
+          request_hash: requestHash,
+          response_status: 200,
+          response_body: response as unknown as Prisma.InputJsonValue,
+          expires_at: new Date(Date.now() + IDEMPOTENCY_TTL_MS),
+        },
+      });
+
+      return response;
+    });
+
+    await publishAuthRevocation({
+      type: "mfa_changed",
+      userId: targetUserId,
+    });
+
+    return result;
   }
 }
 
