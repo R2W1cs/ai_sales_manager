@@ -1,7 +1,5 @@
 import { test, expect } from "@playwright/test";
 
-test.describe.configure({ mode: "serial" });
-
 const mockUser = {
   id: "user-1",
   email: "merchant@example.com",
