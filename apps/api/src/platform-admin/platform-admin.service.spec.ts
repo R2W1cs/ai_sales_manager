@@ -1,9 +1,24 @@
-import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from "@nestjs/common";
 import type { PrismaClient } from "@prisma/client";
 
 import type { EmailService } from "../auth";
 import type { AuditService } from "../businesses";
+import { PlatformAdminService } from "./platform-admin.service";
 import { PlatformProvisioningService } from "./platform-provisioning.service";
+
+const mockPublishAuthRevocation = jest.fn().mockResolvedValue(undefined);
+jest.mock("../auth", () => {
+  const actual = jest.requireActual<typeof import("../auth")>("../auth");
+  return {
+    ...actual,
+    publishAuthRevocation: (...args: unknown[]) => mockPublishAuthRevocation(...args),
+  };
+});
 
 describe("PlatformProvisioningService provisioning & owner invite reissue", () => {
   let service: PlatformProvisioningService;
@@ -308,5 +323,207 @@ describe("PlatformProvisioningService provisioning & owner invite reissue", () =
         "idem-reissue-missing",
       ),
     ).rejects.toThrow(NotFoundException);
+  });
+});
+
+describe("PlatformAdminService break-glass MFA reset", () => {
+  const businessId = "11111111-1111-4111-8111-111111111111";
+  const membershipId = "55555555-5555-4555-8555-555555555555";
+  const targetUserId = "user-target-1";
+  const actorUserId = "op-user-1";
+
+  let auditMock: { record: jest.Mock };
+  let txMock: {
+    business: { findFirst: jest.Mock };
+    member: { findFirst: jest.Mock };
+    businessMember: { findFirst: jest.Mock };
+    twoFactor: { deleteMany: jest.Mock };
+    user: { update: jest.Mock };
+    session: { deleteMany: jest.Mock };
+    idempotencyKey: { create: jest.Mock };
+  };
+  let prismaMock: {
+    $transaction: jest.Mock;
+    idempotencyKey: { findUnique: jest.Mock };
+  };
+  let adminService: PlatformAdminService;
+
+  beforeEach(() => {
+    mockPublishAuthRevocation.mockClear();
+    auditMock = { record: jest.fn().mockResolvedValue({}) };
+    txMock = {
+      business: { findFirst: jest.fn().mockResolvedValue({ id: businessId }) },
+      member: { findFirst: jest.fn().mockResolvedValue({ id: "member-row-1" }) },
+      businessMember: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: membershipId,
+          business_id: businessId,
+          user_id: targetUserId,
+          user: { id: targetUserId, twoFactorEnabled: true, platform_admin: false },
+        }),
+      },
+      twoFactor: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      user: { update: jest.fn().mockResolvedValue({ id: targetUserId, twoFactorEnabled: false }) },
+      session: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      idempotencyKey: { create: jest.fn().mockResolvedValue({}) },
+    };
+    prismaMock = {
+      $transaction: jest.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(txMock)),
+      idempotencyKey: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    adminService = new PlatformAdminService(
+      auditMock as unknown as AuditService,
+      prismaMock as unknown as PrismaClient,
+    );
+  });
+
+  it("clears TOTP factors, revokes sessions, records audit log using membership.id, and publishes mfa_changed", async () => {
+    const res = await adminService.resetMemberMfa(
+      businessId,
+      targetUserId,
+      actorUserId,
+      { reason: "Lost hardware authenticator device" },
+      "idem-mfa-1",
+    );
+
+    expect(res).toEqual({
+      reset: true,
+      businessId,
+      userId: targetUserId,
+      sessionsRevoked: 2,
+    });
+    expect(txMock.twoFactor.deleteMany).toHaveBeenCalledWith({
+      where: { userId: targetUserId },
+    });
+    expect(txMock.user.update).toHaveBeenCalledWith({
+      where: { id: targetUserId },
+      data: { twoFactorEnabled: false },
+    });
+    expect(txMock.session.deleteMany).toHaveBeenCalledWith({
+      where: { userId: targetUserId },
+    });
+    expect(auditMock.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        business_id: businessId,
+        actor_user_id: actorUserId,
+        action: "operator.member.mfa_reset",
+        entity_type: "business_member",
+        entity_id: membershipId,
+        payload: expect.objectContaining({
+          reason: "Lost hardware authenticator device",
+        }),
+      }),
+      txMock,
+    );
+    expect(mockPublishAuthRevocation).toHaveBeenCalledWith({
+      type: "mfa_changed",
+      userId: targetUserId,
+    });
+  });
+
+  it("replays stored response on duplicate idempotency key with identical payload", async () => {
+    const cached = {
+      reset: true,
+      businessId,
+      userId: targetUserId,
+      sessionsRevoked: 2,
+    };
+    const res1 = await adminService.resetMemberMfa(
+      businessId,
+      targetUserId,
+      actorUserId,
+      { reason: "Lost authenticator" },
+      "idem-mfa-replay",
+    );
+    expect(res1.reset).toBe(true);
+
+    const savedHash = txMock.idempotencyKey.create.mock.calls[0][0].data.request_hash;
+    prismaMock.idempotencyKey.findUnique.mockResolvedValueOnce({
+      request_hash: savedHash,
+      response_body: cached,
+    });
+
+    const res2 = await adminService.resetMemberMfa(
+      businessId,
+      targetUserId,
+      actorUserId,
+      { reason: "Lost authenticator" },
+      "idem-mfa-replay",
+    );
+    expect(res2).toEqual(cached);
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects short reason with 400 and missing membership with 404", async () => {
+    await expect(
+      adminService.resetMemberMfa(
+        businessId,
+        targetUserId,
+        actorUserId,
+        { reason: "no" },
+        "idem-short",
+      ),
+    ).rejects.toThrow(BadRequestException);
+
+    txMock.businessMember.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      adminService.resetMemberMfa(
+        businessId,
+        targetUserId,
+        actorUserId,
+        { reason: "Verified identity via phone" },
+        "idem-missing",
+      ),
+    ).rejects.toThrow(NotFoundException);
+
+    txMock.business.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      adminService.resetMemberMfa(
+        businessId,
+        targetUserId,
+        actorUserId,
+        { reason: "Verified identity via phone" },
+        "idem-soft-deleted",
+      ),
+    ).rejects.toThrow(NotFoundException);
+
+    txMock.member.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      adminService.resetMemberMfa(
+        businessId,
+        targetUserId,
+        actorUserId,
+        { reason: "Verified identity via phone" },
+        "idem-no-member",
+      ),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it("blocks self-reset and resetting another platform operator with 403 Forbidden", async () => {
+    await expect(
+      adminService.resetMemberMfa(
+        businessId,
+        actorUserId,
+        actorUserId,
+        { reason: "Self reset attempt should fail" },
+        "idem-self-reset",
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    txMock.businessMember.findFirst.mockResolvedValueOnce({
+      id: membershipId,
+      business_id: businessId,
+      user_id: targetUserId,
+      user: { id: targetUserId, twoFactorEnabled: true, platform_admin: true },
+    });
+    await expect(
+      adminService.resetMemberMfa(
+        businessId,
+        targetUserId,
+        actorUserId,
+        { reason: "Operator reset attempt should fail" },
+        "idem-op-reset",
+      ),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

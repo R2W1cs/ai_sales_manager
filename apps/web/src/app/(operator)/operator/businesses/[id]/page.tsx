@@ -1,17 +1,38 @@
 "use client";
 
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ShieldAlert } from "lucide-react";
 import type { Route } from "next";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import React, { useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import { OnboardingProgressCard } from "@/components/operator/onboarding-progress-card";
 import { formatRoleLabel } from "@/components/operator/operator-helpers";
 import { PendingInvitationsCard } from "@/components/operator/pending-invitations-card";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogHeader,
+  DialogPopup,
+  DialogPortal,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { apiClient } from "@/lib/api-client";
 import type { PlatformOnboardingSummaryDto, PlatformPendingInvitationDto } from "@app/shared";
+
+interface BusinessMemberDetail {
+  userId?: string;
+  name: string;
+  email: string;
+  role: string;
+  twoFactorEnabled?: boolean;
+}
 
 interface BusinessDetail {
   id: string;
@@ -30,7 +51,7 @@ interface BusinessDetail {
     orders: number;
   };
   onboarding: PlatformOnboardingSummaryDto | null;
-  members: { name: string; email: string; role: string }[];
+  members: BusinessMemberDetail[];
   pendingInvitations: PlatformPendingInvitationDto[];
   channels: { channel: string; displayName: string | null; status: string }[];
   recentConversations: {
@@ -129,7 +150,7 @@ function BusinessDetailContent({
       />
 
       <section className="grid gap-6 lg:grid-cols-2">
-        <MembersList members={detail.members} />
+        <MembersList businessId={detail.id} members={detail.members} onMfaReset={onReissued} />
         <ChannelsList channels={detail.channels} />
       </section>
 
@@ -138,25 +159,162 @@ function BusinessDetailContent({
   );
 }
 
-function MembersList({ members }: { members: BusinessDetail["members"] }): React.ReactElement {
+function MembersList({
+  businessId,
+  members,
+  onMfaReset,
+}: {
+  businessId: string;
+  members: BusinessDetail["members"];
+  onMfaReset: () => void;
+}): React.ReactElement {
   const t = useTranslations("operator");
   const tRoles = useTranslations("roles");
+  const [selectedMember, setSelectedMember] = useState<BusinessMemberDetail | null>(null);
+  const [reason, setReason] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  function openResetDialog(member: BusinessMemberDetail): void {
+    setSelectedMember(member);
+    setReason("");
+    setErrorMessage(null);
+  }
+
+  function handleConfirmReset(event: React.FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    if (!selectedMember?.userId) return;
+
+    const trimmedReason = reason.trim();
+    if (trimmedReason.length < 5) {
+      setErrorMessage(t("resetMfaReasonTooShort"));
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMessage(null);
+    void apiClient
+      .post<{ sessionsRevoked: number }>(
+        `/api/v1/platform/businesses/${businessId}/members/${selectedMember.userId}/mfa/reset`,
+        { reason: trimmedReason },
+        { headers: { "Idempotency-Key": crypto.randomUUID() } },
+      )
+      .then((response) => {
+        toast.success(t("resetMfaSuccess", { count: response.sessionsRevoked }));
+        setSelectedMember(null);
+        setReason("");
+        onMfaReset();
+      })
+      .catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : t("resetMfaError");
+        setErrorMessage(message);
+        toast.error(message);
+      })
+      .finally(() => {
+        setSubmitting(false);
+      });
+  }
+
   return (
     <div>
       <h2 className="mb-2 text-sm font-semibold">{t("members")}</h2>
       <ul className="divide-y divide-border rounded-lg border border-border">
         {members.map((member) => (
-          <li key={member.email} className="px-3 py-2 text-sm">
-            <p className="font-medium">{member.name}</p>
-            <p className="text-xs text-muted-foreground">
-              {member.email} · {formatRoleLabel(tRoles, member.role)}
-            </p>
+          <li
+            key={member.userId ?? member.email}
+            className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-medium">{member.name}</p>
+                {member.twoFactorEnabled === true ? (
+                  <span className="rounded-full bg-success/10 px-2 py-0.5 text-[10px] font-medium text-success">
+                    {t("mfaEnabledBadge")}
+                  </span>
+                ) : null}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {member.email} · {formatRoleLabel(tRoles, member.role)}
+              </p>
+            </div>
+            {member.twoFactorEnabled === true && member.userId ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={() => openResetDialog(member)}
+                className="border-destructive/40 text-destructive hover:bg-destructive/10"
+              >
+                {t("resetMfaButton")}
+              </Button>
+            ) : null}
           </li>
         ))}
         {members.length === 0 ? (
           <li className="px-3 py-3 text-sm text-muted-foreground">{t("empty")}</li>
         ) : null}
       </ul>
+
+      <Dialog
+        open={Boolean(selectedMember)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedMember(null);
+        }}
+      >
+        <DialogPortal>
+          <DialogBackdrop />
+          <DialogPopup className="w-[min(92vw,28rem)]">
+            <DialogHeader className="mb-3 pb-2.5">
+              <DialogTitle className="text-sm">
+                <ShieldAlert className="size-4 text-destructive" aria-hidden="true" />
+                <span>{t("resetMfaTitle", { name: selectedMember?.name ?? "" })}</span>
+              </DialogTitle>
+              <DialogClose aria-label={t("close")} className="size-7" />
+            </DialogHeader>
+
+            <form onSubmit={handleConfirmReset} className="space-y-4">
+              <p className="text-start text-xs text-muted-foreground">
+                {t("resetMfaDescription", { email: selectedMember?.email ?? "" })}
+              </p>
+
+              <div className="space-y-1.5 text-start">
+                <Label htmlFor="mfa-reset-reason">{t("resetMfaReasonLabel")}</Label>
+                <Input
+                  id="mfa-reset-reason"
+                  dir="auto"
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  placeholder={t("resetMfaReasonPlaceholder")}
+                  minLength={5}
+                  maxLength={500}
+                  required
+                />
+              </div>
+
+              {errorMessage ? (
+                <p className="text-start text-xs text-destructive" role="alert">
+                  {errorMessage}
+                </p>
+              ) : null}
+
+              <div className="flex items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={submitting}
+                  onClick={() => setSelectedMember(null)}
+                >
+                  {t("cancel")}
+                </Button>
+                <Button type="submit" variant="destructive" size="sm" disabled={submitting}>
+                  {submitting ? t("resetMfaSubmitting") : t("resetMfaConfirm")}
+                </Button>
+              </div>
+            </form>
+          </DialogPopup>
+        </DialogPortal>
+      </Dialog>
     </div>
   );
 }

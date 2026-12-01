@@ -10,7 +10,6 @@ export interface GenerateOAuthUrlOptions {
   userId?: string;
   redirectUri?: string;
   returnUrl?: string;
-  state?: string;
   whatsappEnabled?: boolean;
   channel?: "instagram" | "messenger" | "all";
 }
@@ -73,12 +72,26 @@ export class MetaOAuthService {
     }
   }
 
+  private deriveKey(rawKey: string): Buffer {
+    return crypto.createHash("sha256").update(rawKey).digest();
+  }
+
   /**
    * Derives a 32-byte key for AES-256-GCM from ENCRYPTION_KEY or BETTER_AUTH_SECRET.
    */
   private getEncryptionKey(): Buffer {
     const rawKey = env.ENCRYPTION_KEY ?? env.BETTER_AUTH_SECRET;
-    return crypto.createHash("sha256").update(rawKey).digest();
+    return this.deriveKey(rawKey);
+  }
+
+  private decryptWithKey(iv: Buffer, authTag: Buffer, cipherHex: string, rawKey: string): string {
+    const key = this.deriveKey(rawKey);
+    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
+    decipher.setAuthTag(authTag);
+
+    let decrypted = decipher.update(cipherHex, "hex", "utf8");
+    decrypted += decipher.final("utf8");
+    return decrypted;
   }
 
   /**
@@ -144,17 +157,26 @@ export class MetaOAuthService {
       });
     }
 
-    const key = this.getEncryptionKey();
+    const primaryRawKey = env.ENCRYPTION_KEY ?? env.BETTER_AUTH_SECRET;
     const iv = Buffer.from(ivHex, "hex");
     const authTag = Buffer.from(authTagHex, "hex");
 
-    const decipher = crypto.createDecipheriv("aes-256-gcm", key, iv);
-    decipher.setAuthTag(authTag);
-
-    let decrypted = decipher.update(cipherHex, "hex", "utf8");
-    decrypted += decipher.final("utf8");
-
-    return decrypted;
+    try {
+      return this.decryptWithKey(iv, authTag, cipherHex, primaryRawKey);
+    } catch (primaryErr) {
+      if (
+        env.ENCRYPTION_KEY &&
+        env.BETTER_AUTH_SECRET &&
+        env.ENCRYPTION_KEY !== env.BETTER_AUTH_SECRET
+      ) {
+        const decrypted = this.decryptWithKey(iv, authTag, cipherHex, env.BETTER_AUTH_SECRET);
+        this.logger.warn(
+          "Decrypted legacy Meta OAuth token using BETTER_AUTH_SECRET fallback; re-encrypt channel credentials with ENCRYPTION_KEY",
+        );
+        return decrypted;
+      }
+      throw primaryErr;
+    }
   }
 
   /**
@@ -196,10 +218,19 @@ export class MetaOAuthService {
    */
   async consumeOAuthState(state: string): Promise<OAuthStatePayload | null> {
     if (this.redis) {
+      const key = `oauth:meta:${state}`;
       try {
-        const raw = await this.redis.get(`oauth:meta:${state}`);
+        const raw =
+          typeof this.redis.getdel === "function"
+            ? await this.redis.getdel(key)
+            : await (async () => {
+                const value = await this.redis!.get(key);
+                if (value) {
+                  await this.redis!.del(key);
+                }
+                return value;
+              })();
         if (raw) {
-          await this.redis.del(`oauth:meta:${state}`);
           return JSON.parse(raw) as OAuthStatePayload;
         }
       } catch (err) {
@@ -277,7 +308,7 @@ export class MetaOAuthService {
     authorizationUrl: string;
     state: string;
   }> {
-    const state = options.state || crypto.randomUUID();
+    const state = crypto.randomUUID();
     await this.saveOAuthState(state, {
       businessId: options.businessId,
       userId: options.userId,

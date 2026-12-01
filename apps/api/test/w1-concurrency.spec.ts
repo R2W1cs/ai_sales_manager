@@ -91,6 +91,18 @@ describe("Wave 1 Concurrency & Idempotency Suite (W1-CONCURRENCY)", () => {
         service.createBusiness(userId, { name: "Tampered Name", currency: "EUR" }, idempotencyKey),
       ).rejects.toThrow(ConflictException);
     });
+
+    test("Different users using the same Idempotency-Key do not leak or collide across users", async () => {
+      const { prisma } = createMockPrisma();
+      const service = new BusinessesService(prisma);
+
+      const resA = await service.createBusiness("user-a", { name: "User A Store" }, "same-key");
+      const resB = await service.createBusiness("user-b", { name: "User B Store" }, "same-key");
+
+      expect(resA.business.id).not.toBe(resB.business.id);
+      expect(resA.business.name).toBe("User A Store");
+      expect(resB.business.name).toBe("User B Store");
+    });
   });
 
   describe("2. Sole Owner Protection Under Race Conditions (T-BIZ-03/c)", () => {

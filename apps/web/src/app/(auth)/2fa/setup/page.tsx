@@ -4,6 +4,7 @@ import { Check, Copy, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { Route } from "next";
 import { useTranslations } from "next-intl";
 import { useRouter, useSearchParams } from "next/navigation";
+import { QRCodeSVG } from "qrcode.react";
 import React, { Suspense, useEffect, useState } from "react";
 
 import { AuthCardShell } from "@/components/auth/auth-card-shell";
@@ -276,6 +277,20 @@ function TwoFactorSetupContent() {
             <p className="text-start text-xs text-muted-foreground">
               {tAuth("twoFactorSetupScanDesc")}
             </p>
+
+            <div
+              className="mx-auto flex w-fit items-center justify-center rounded-lg border border-border bg-card p-3"
+              data-testid="two-factor-qr-code"
+            >
+              <QRCodeSVG
+                value={totpURI}
+                size={184}
+                level="M"
+                marginSize={2}
+                title={tAuth("twoFactorQrLabel")}
+                aria-label={tAuth("twoFactorQrLabel")}
+              />
+            </div>
 
             {secret ? (
               <div className="space-y-1.5 text-start">

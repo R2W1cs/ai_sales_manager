@@ -78,7 +78,7 @@ export class EmailService {
 
   private async sendEmail(
     kind: EmailKind,
-    payload: { to: string; subject: string; html: string; actionUrl: string },
+    payload: { to: string; subject: string; html: string; text: string; actionUrl: string },
   ): Promise<boolean> {
     const transport = this.getEffectiveTransport();
     const isDevelopment = this.getEffectiveNodeEnv() === "development";
@@ -88,9 +88,7 @@ export class EmailService {
     }
 
     if (!this.resend) {
-      console.warn(
-        `[EmailService] RESEND_API_KEY is unset; cannot send ${kind} email to: ${payload.to}`,
-      );
+      logger.warn({ kind }, "[EmailService] RESEND_API_KEY is unset; cannot send auth email");
       return false;
     }
 
@@ -100,9 +98,10 @@ export class EmailService {
         to: payload.to,
         subject: payload.subject,
         html: payload.html,
+        text: payload.text,
       });
       if (result && typeof result === "object" && "error" in result && result.error) {
-        console.error(`[EmailService] Resend rejected ${kind} email:`, result.error);
+        logger.error({ kind, error: result.error }, "[EmailService] Resend rejected auth email");
         if (isDevelopment && transport !== "resend") {
           return this.logConsoleEmail(kind, payload);
         }
@@ -110,7 +109,7 @@ export class EmailService {
       }
       return true;
     } catch (err) {
-      console.error(`[EmailService] Failed to send ${kind} email:`, err);
+      logger.error({ kind, err }, "[EmailService] Failed to send auth email");
       if (isDevelopment && transport !== "resend") {
         return this.logConsoleEmail(kind, payload);
       }
@@ -123,12 +122,14 @@ export class EmailService {
     url: string;
     name?: string;
   }): Promise<boolean> {
-    const safeName = escapeHtml(options.name || "there");
+    const rawName = options.name || "there";
+    const safeName = escapeHtml(rawName);
     const safeUrl = escapeHtml(options.url);
     return this.sendEmail("verification", {
       to: options.to,
-      subject: "Verify your email - AI Sales",
-      html: `<p>Hi ${safeName},</p><p>Please verify your email by clicking the link below:</p><p><a href="${safeUrl}">Verify Email</a></p>`,
+      subject: "Verify your email / Vérifiez votre e-mail - AI Sales",
+      html: `<p>Bonjour ${safeName},</p><p>Veuillez vérifier votre adresse e-mail en cliquant sur le lien ci-dessous (valable 24 heures) :</p><p><a href="${safeUrl}">Vérifier mon e-mail</a></p>`,
+      text: `Bonjour ${rawName},\n\nVeuillez vérifier votre adresse e-mail via ce lien (valable 24 heures) :\n${options.url}\n`,
       actionUrl: options.url,
     });
   }
@@ -138,12 +139,14 @@ export class EmailService {
     url: string;
     name?: string;
   }): Promise<boolean> {
-    const safeName = escapeHtml(options.name || "there");
+    const rawName = options.name || "there";
+    const safeName = escapeHtml(rawName);
     const safeUrl = escapeHtml(options.url);
     return this.sendEmail("password reset", {
       to: options.to,
-      subject: "Reset your password - AI Sales",
-      html: `<p>Hi ${safeName},</p><p>You requested a password reset. Click the link below to set a new password:</p><p><a href="${safeUrl}">Reset Password</a></p>`,
+      subject: "Reset your password / Réinitialisation du mot de passe - AI Sales",
+      html: `<p>Bonjour ${safeName},</p><p>Vous avez demandé la réinitialisation de votre mot de passe. Cliquez sur le lien ci-dessous (valable 1 heure) :</p><p><a href="${safeUrl}">Réinitialiser le mot de passe</a></p>`,
+      text: `Bonjour ${rawName},\n\nRéinitialisez votre mot de passe via ce lien (valable 1 heure) :\n${options.url}\n`,
       actionUrl: options.url,
     });
   }
@@ -161,8 +164,9 @@ export class EmailService {
     const safeInviteLink = escapeHtml(options.inviteLink);
     return this.sendEmail("organization invitation", {
       to: options.to,
-      subject: `You've been invited to join ${options.organizationName} on AI Sales`,
-      html: `<p>Hi,</p><p>${safeInviterName} has invited you to join <strong>${safeOrgName}</strong> as a <strong>${safeRole}</strong>.</p><p><a href="${safeInviteLink}">Accept Invitation</a></p>`,
+      subject: `Invitation à rejoindre ${options.organizationName} - AI Sales`,
+      html: `<p>Bonjour,</p><p>${safeInviterName} vous invite à rejoindre <strong>${safeOrgName}</strong> en tant que <strong>${safeRole}</strong> (lien valable 7 jours).</p><p><a href="${safeInviteLink}">Accepter l'invitation</a></p>`,
+      text: `Bonjour,\n\n${options.inviterName} vous invite à rejoindre ${options.organizationName} (${options.role || "member"}) via ce lien (valable 7 jours) :\n${options.inviteLink}\n`,
       actionUrl: options.inviteLink,
     });
   }

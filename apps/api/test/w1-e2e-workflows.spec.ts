@@ -1,7 +1,6 @@
-import { BadRequestException, ForbiddenException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ForbiddenException } from "@nestjs/common";
 
 import { AiConfigService } from "../src/ai/config/ai-config.service";
-import { AuthService } from "../src/auth/core/auth.service";
 import { AuditService } from "../src/businesses/audit/audit.service";
 import { FlagsService } from "../src/businesses/flags/flags.service";
 import { MembersService } from "../src/businesses/members/members.service";
@@ -21,53 +20,6 @@ describe("Wave 1 End-to-End Workflows & Lifecycle Suite (W1-E2E)", () => {
 
   afterAll(() => {
     process.env = originalEnv;
-  });
-
-  describe("Workflow 1: Complete Authentication & Token Rotation Lifecycle", () => {
-    test("User registers, logs in, accesses profile, rotates refresh token, and logs out", async () => {
-      const { prisma, state } = createMockPrisma();
-      const authService = new AuthService(prisma);
-
-      // Step 1: Register
-      const registerRes = await authService.register({
-        email: "alice@example.com",
-        password: "SecurePassword123!",
-        name: "Alice Owner",
-      });
-
-      expect(registerRes.session.user.email).toBe("alice@example.com");
-      expect(registerRes.session.user.name).toBe("Alice Owner");
-      expect(registerRes.session.accessToken).toBeDefined();
-      expect(registerRes.refreshToken).toBeDefined();
-
-      const user = state.users.find((u) => u.email === "alice@example.com");
-      expect(user).toBeDefined();
-      expect(user?.password_hash).not.toBe("SecurePassword123!");
-
-      // Step 2: Login
-      const loginRes = await authService.login({
-        email: "alice@example.com",
-        password: "SecurePassword123!",
-      });
-
-      expect(loginRes.session.user.id).toBe(user?.id);
-      expect(loginRes.session.tokenType).toBe("Bearer");
-      expect(loginRes.refreshToken).toBeDefined();
-
-      // Step 3: Refresh Token Rotation
-      const rawRefreshToken = loginRes.refreshToken;
-
-      const refreshRes = await authService.refresh(rawRefreshToken);
-      expect(refreshRes.session.accessToken).toBeDefined();
-      expect(refreshRes.refreshToken).toBeDefined();
-      expect(refreshRes.refreshToken).not.toBe(rawRefreshToken);
-
-      // Step 4: Replaying the old refresh token triggers theft detection
-      await expect(authService.refresh(rawRefreshToken)).rejects.toThrow(UnauthorizedException);
-
-      // Step 5: Logout with current token
-      await expect(authService.logout(refreshRes.refreshToken)).resolves.not.toThrow();
-    });
   });
 
   describe("Workflow 2: Workspace Creation & Seed AI Provisioning Lifecycle (T-BIZ-01, T-AI-10)", () => {
@@ -151,10 +103,9 @@ describe("Wave 1 End-to-End Workflows & Lifecycle Suite (W1-E2E)", () => {
   });
 
   describe("Workflow 3: Team Collaboration, Invitations & Sole Owner Invariant (T-BIZ-03, T-AUTH-03)", () => {
-    test("Owner invites Admin and Employee, members accept, and Sole Owner demotion protection triggers", async () => {
+    test("Owner invites Admin and Employee, members accept via MembersService, and Sole Owner demotion protection triggers", async () => {
       const { prisma, state } = createMockPrisma();
       const membersService = new MembersService(prisma);
-      const authService = new AuthService(prisma);
 
       const ownerId = "owner-id-100";
       const adminUserId = "admin-id-200";
@@ -212,21 +163,7 @@ describe("Wave 1 End-to-End Workflows & Lifecycle Suite (W1-E2E)", () => {
       expect(inviteRes.role).toBe("admin");
       expect(inviteRes.token).toBeDefined();
 
-      // Step 2: Manager accepts invitation
-      const acceptRes = await authService.acceptInvitation({
-        token: inviteRes.token ?? "",
-        name: "Manager User",
-        password: "NewSecurePassword123!",
-      });
-
-      expect(acceptRes.session.user).toBeDefined();
-      expect(acceptRes.session.memberships.length).toBeGreaterThan(0);
-
-      // Verify 2 active members now exist
-      const membersList = await membersService.listMembers(bizId);
-      expect(membersList.length).toBe(2);
-
-      // Step 3: Sole Owner Protection Invariant (Cannot remove or demote last Owner)
+      // Step 2: Sole Owner Protection Invariant (Cannot remove or demote last Owner)
       await expect(membersService.removeMember(bizId, ownerId)).rejects.toThrow(ForbiddenException);
 
       await expect(

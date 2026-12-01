@@ -1,7 +1,9 @@
 import { execSync } from "node:child_process";
 
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+
+import { setMockSessionCookie } from "./helpers/auth-cookie";
 
 test.describe.configure({ mode: "serial" });
 
@@ -326,6 +328,8 @@ async function setupMockedAuth(page: Page) {
     twoFactorEnabled: true,
     createdAt: "2026-01-01T00:00:00.000Z",
   };
+
+  await setMockSessionCookie(page);
 
   await page.route("**/api/auth/get-session", async (route) => {
     await route.fulfill({

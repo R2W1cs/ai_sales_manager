@@ -9,7 +9,6 @@ import {
   Param,
   Post,
   Query,
-  Req,
   Res,
   UseGuards,
   Logger,
@@ -17,11 +16,15 @@ import {
 
 import { env } from "@app/shared/server";
 
-import type { HttpReply, HttpRequest } from "../../platform/core/http";
-import { extractBearerToken, verifyAccessToken } from "../../platform/security/jwt";
+import type { HttpReply } from "../../platform/core/http";
 import { RequirePermission } from "../../platform/security/permissions";
 import { PermissionsGuard } from "../../platform/security/permissions.guard";
-import { CurrentBusinessId, TenantGuard } from "../../platform/security/tenant.guard";
+import {
+  type AuthenticatedUser,
+  CurrentBusinessId,
+  CurrentUser,
+  TenantGuard,
+} from "../../platform/security/tenant.guard";
 import type { MetaPageAsset } from "../meta/meta-oauth.service";
 import {
   ChannelsService,
@@ -56,24 +59,39 @@ export interface MetaCallbackRequestBody {
   redirectUri?: string;
 }
 
+export function resolveSafeReturnUrl(candidate: string | undefined, publicAppUrl: string): string {
+  const base = publicAppUrl.replace(/\/$/, "");
+  const fallback = `${base}/integrations`;
+  if (!candidate || typeof candidate !== "string") {
+    return fallback;
+  }
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+    return fallback;
+  }
+  try {
+    const allowedOrigin = new URL(base).origin;
+    const resolved = new URL(trimmed, base);
+    if (
+      (resolved.protocol === "http:" || resolved.protocol === "https:") &&
+      resolved.origin === allowedOrigin
+    ) {
+      return resolved.toString();
+    }
+  } catch {
+    return fallback;
+  }
+  return fallback;
+}
+
 @Controller()
 export class ChannelsController {
   private readonly logger = new Logger(ChannelsController.name);
 
   constructor(private readonly channelsService: ChannelsService) {}
 
-  /**
-   * Helper extracting authenticated user ID from JWT bearer token.
-   */
-  private extractUserId(req: HttpRequest): string | undefined {
-    const rawToken = extractBearerToken(req.headers.authorization);
-    if (!rawToken) return undefined;
-    try {
-      const claims = verifyAccessToken(rawToken, env.BETTER_AUTH_SECRET);
-      return claims.sub;
-    } catch {
-      return undefined;
-    }
+  private resolveActorUserId(user?: AuthenticatedUser): string | undefined {
+    return user?.id ?? user?.sub;
   }
 
   /**
@@ -96,9 +114,9 @@ export class ChannelsController {
   @RequirePermission("integrations.manage")
   async getMetaAssets(
     @CurrentBusinessId() businessId: string,
-    @Req() req: HttpRequest,
+    @CurrentUser() user?: AuthenticatedUser,
   ): Promise<MetaPageAsset[]> {
-    const userId = this.extractUserId(req);
+    const userId = this.resolveActorUserId(user);
     return this.channelsService.getMetaAssets(businessId, userId);
   }
 
@@ -111,15 +129,13 @@ export class ChannelsController {
   @RequirePermission("integrations.manage")
   async getOAuthUrl(
     @CurrentBusinessId() businessId: string,
-    @Req() req: HttpRequest,
+    @CurrentUser() user?: AuthenticatedUser,
     @Query("redirectUri") redirectUri?: string,
-    @Query("state") state?: string,
     @Query("channel") channel?: "instagram" | "messenger" | "all",
   ): Promise<{ authorizationUrl: string; state: string }> {
-    const userId = this.extractUserId(req);
+    const userId = this.resolveActorUserId(user);
     return this.channelsService.getOAuthUrl(businessId, userId, {
       redirectUri,
-      state,
       channel,
     });
   }
@@ -133,18 +149,16 @@ export class ChannelsController {
   @RequirePermission("integrations.manage")
   async connectMeta(
     @CurrentBusinessId() businessId: string,
-    @Req() req: HttpRequest,
+    @CurrentUser() user?: AuthenticatedUser,
     @Body() body?: {
       redirectUri?: string;
-      state?: string;
       channel?: "instagram" | "messenger" | "all";
       returnUrl?: string;
     },
   ): Promise<{ authorizationUrl: string; state: string }> {
-    const userId = this.extractUserId(req);
+    const userId = this.resolveActorUserId(user);
     return this.channelsService.getOAuthUrl(businessId, userId, {
       redirectUri: body?.redirectUri,
-      state: body?.state,
       channel: body?.channel,
       returnUrl: body?.returnUrl,
     });
@@ -156,9 +170,12 @@ export class ChannelsController {
    */
   @Post(["integrations/meta/callback", "api/v1/integrations/meta/callback"])
   @HttpCode(HttpStatus.OK)
+  @UseGuards(TenantGuard, PermissionsGuard)
+  @RequirePermission("integrations.manage")
   async handleCallback(
+    @CurrentBusinessId() businessId: string,
+    @CurrentUser() user: AuthenticatedUser | undefined,
     @Body() body: MetaCallbackRequestBody,
-    @Req() req: HttpRequest,
   ): Promise<ChannelAccountSummary | { ok: boolean }> {
     if (!body.code) {
       throw new BadRequestException({
@@ -169,10 +186,11 @@ export class ChannelsController {
       });
     }
 
-    const userId = this.extractUserId(req);
+    const userId = this.resolveActorUserId(user);
     const res = await this.channelsService.handleOAuthCallback({
       ...body,
-      userId: body.businessId ? userId : undefined,
+      authenticatedBusinessId: businessId,
+      authenticatedUserId: userId,
     });
 
     if (res.channelAccount) {
@@ -197,7 +215,7 @@ export class ChannelsController {
     @Query("state") state: string,
     @Res() res: HttpReply,
   ): Promise<void> {
-    const publicAppUrl = env.PUBLIC_APP_URL || "http://localhost:3000";
+    const publicAppUrl = (env.PUBLIC_APP_URL || "http://localhost:3000").replace(/\/$/, "");
 
     if (!code || !state) {
       await res.redirect(`${publicAppUrl}/integrations?meta=error`, HttpStatus.FOUND);
@@ -210,7 +228,7 @@ export class ChannelsController {
         state,
       });
       const channel = result.channelAccount?.channel || "messenger";
-      const targetBase = result.returnUrl || `${publicAppUrl}/integrations`;
+      const targetBase = resolveSafeReturnUrl(result.returnUrl, publicAppUrl);
       const separator = targetBase.includes("?") ? "&" : "?";
       await res.redirect(`${targetBase}${separator}meta=ok&channel=${channel}`, HttpStatus.FOUND);
     } catch (err: unknown) {
@@ -240,7 +258,7 @@ export class ChannelsController {
   @RequirePermission("integrations.manage")
   async createChannelAccount(
     @CurrentBusinessId() businessId: string,
-    @Req() req: HttpRequest,
+    @CurrentUser() user: AuthenticatedUser | undefined,
     @Body() body: Partial<ConnectChannelRequestBody>,
   ): Promise<ChannelAccountSummary> {
     if (!body.channel || !body.externalAccountId) {
@@ -252,7 +270,7 @@ export class ChannelsController {
       });
     }
 
-    const userId = this.extractUserId(req);
+    const userId = this.resolveActorUserId(user);
 
     return this.channelsService.connectChannel(businessId, {
       ...(body as ConnectChannelDto),

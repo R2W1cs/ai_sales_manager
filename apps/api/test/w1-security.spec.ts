@@ -1,11 +1,8 @@
-import * as crypto from "node:crypto";
-
 /* oxlint-disable typescript/no-unsafe-return */
 import type { ExecutionContext } from "@nestjs/common";
 import { ForbiddenException, UnauthorizedException } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 
-import { AuthService, signJwt } from "../src/auth/core/auth.service";
 import type { PermissionCode } from "../src/platform/security/permissions";
 import { PERMISSION_CODES } from "../src/platform/security/permissions";
 import { PermissionsGuard } from "../src/platform/security/permissions.guard";
@@ -13,7 +10,7 @@ import { TenantGuard } from "../src/platform/security/tenant.guard";
 import {
   createMockPrisma,
   generateTestAccessToken,
-  hashPassword,
+  signJwt,
   TEST_BETTER_AUTH_SECRET,
 } from "./test-helpers";
 
@@ -418,111 +415,6 @@ describe("Wave 1 Security & Penetration Suite (W1-SEC)", () => {
       } as unknown as ExecutionContext;
 
       await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
-    });
-  });
-
-  describe("4. Timing Attack Resistance on Login (17 §3.1)", () => {
-    test("Returns identical 401 error message for non-existent email and wrong password", async () => {
-      const { prisma, state } = createMockPrisma();
-      const authService = new AuthService(prisma);
-
-      const hash = await hashPassword("CorrectPassword123!");
-      state.users.push({
-        id: "user-real-id",
-        email: "real@test.com",
-        name: "Real User",
-        password_hash: hash,
-        email_verified_at: null,
-        created_at: new Date(),
-        updated_at: new Date(),
-      });
-
-      // 1. Non-existent email
-      let errorNonExistent: any;
-      try {
-        await authService.login({ email: "ghost@test.com", password: "AnyPassword123!" });
-      } catch (err: any) {
-        errorNonExistent = err;
-      }
-
-      // 2. Existing email with invalid password
-      let errorWrongPass: any;
-      try {
-        await authService.login({ email: "real@test.com", password: "WrongPassword123!" });
-      } catch (err: any) {
-        errorWrongPass = err;
-      }
-
-      expect(errorNonExistent).toBeInstanceOf(UnauthorizedException);
-      expect(errorWrongPass).toBeInstanceOf(UnauthorizedException);
-      expect(errorNonExistent.getResponse()).toEqual(errorWrongPass.getResponse());
-      expect(errorNonExistent.getResponse()).toEqual({
-        error: {
-          code: "unauthorized",
-          message: "Invalid email or password",
-        },
-      });
-    });
-  });
-
-  describe("5. Refresh Token Theft Detection & Family Revocation (17 §3.4)", () => {
-    test("Replaying a revoked refresh token revokes entire family", async () => {
-      const { prisma, state } = createMockPrisma();
-      const authService = new AuthService(prisma);
-
-      const userId = "victim-user";
-      const familyId = "family-123";
-
-      state.users.push({
-        id: userId,
-        email: "victim@test.com",
-        name: "Victim",
-        password_hash: "hash",
-        email_verified_at: null,
-        created_at: new Date(),
-        updated_at: new Date(),
-      });
-
-      // Token 1: already used/revoked
-      const token1Jwt = signJwt(
-        { sub: userId, typ: "refresh", fam: familyId },
-        TEST_BETTER_AUTH_SECRET,
-        { expiresInSeconds: 86400 * 14, issuer: "aisales", audience: "refresh" },
-      );
-      const token1Hash = crypto.createHash("sha256").update(token1Jwt).digest("hex");
-
-      // Token 2: current active generation in same family
-      const token2Hash = crypto.createHash("sha256").update("token-2").digest("hex");
-
-      state.refreshTokens.push(
-        {
-          id: "tok-1",
-          user_id: userId,
-          family_id: familyId,
-          token_hash: token1Hash,
-          revoked_at: new Date(Date.now() - 10000), // revoked
-          expires_at: new Date(Date.now() + 86400 * 14 * 1000),
-          created_at: new Date(),
-        },
-        {
-          id: "tok-2",
-          user_id: userId,
-          family_id: familyId,
-          token_hash: token2Hash,
-          revoked_at: null, // active
-          expires_at: new Date(Date.now() + 86400 * 14 * 1000),
-          created_at: new Date(),
-        },
-      );
-
-      // Attacker replays Token 1
-      await expect(authService.refresh(token1Jwt)).rejects.toThrow(UnauthorizedException);
-
-      // Entire family must now be revoked
-      const activeTokensInFamily = state.refreshTokens.filter(
-        (t) => t.family_id === familyId && t.revoked_at === null,
-      );
-      expect(activeTokensInFamily.length).toBe(0);
     });
   });
 });

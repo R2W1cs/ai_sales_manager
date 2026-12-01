@@ -192,10 +192,11 @@ export class BusinessesService {
 
     const dto = parseResult.data;
     const requestHash = crypto.createHash("sha256").update(JSON.stringify(rawDto)).digest("hex");
+    const scopedIdempotencyKey = idempotencyKey ? `${userId}:${idempotencyKey}` : undefined;
 
-    if (idempotencyKey) {
+    if (scopedIdempotencyKey) {
       const existing = await this.prisma.idempotencyKey.findFirst({
-        where: { key: idempotencyKey },
+        where: { key: scopedIdempotencyKey },
       });
 
       if (existing) {
@@ -280,13 +281,13 @@ export class BusinessesService {
         },
       };
 
-      // 8. Save Idempotency Key record
-      if (idempotencyKey) {
+      // 8. Save Idempotency Key record (scoped per calling user)
+      if (scopedIdempotencyKey) {
         const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
         await tx.idempotencyKey.create({
           data: {
             business_id: business.id,
-            key: idempotencyKey,
+            key: scopedIdempotencyKey,
             request_hash: requestHash,
             response_status: 201,
             response_body: response,

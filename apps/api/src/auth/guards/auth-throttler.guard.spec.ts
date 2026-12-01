@@ -154,14 +154,18 @@ describe("Auth rate limiting / throttles 5/min (T-AUTH-04)", () => {
     }
   });
 
-  it("Fail Safe: If Redis is temporarily unreachable or throws, fails open with warning log", async () => {
-    mockPipeline.exec.mockRejectedValueOnce(new Error("Redis connection refused"));
+  it("Fail Safe: If Redis is temporarily unreachable or throws, uses bounded in-memory fallback (allows up to limit, then 429)", async () => {
+    mockPipeline.exec.mockRejectedValue(new Error("Redis connection refused"));
 
-    const { context } = createMockContext("10.0.0.3");
-    const canActivate = await guard.canActivate(context);
+    for (let i = 1; i <= 5; i++) {
+      const { context } = createMockContext("10.0.0.3");
+      const canActivate = await guard.canActivate(context);
+      expect(canActivate).toBe(true);
+    }
 
-    // Fail open: traffic is allowed through
-    expect(canActivate).toBe(true);
+    const { context: sixthCtx, res: sixthRes } = createMockContext("10.0.0.3");
+    await expect(guard.canActivate(sixthCtx)).rejects.toThrow(HttpException);
+    expect(sixthRes.header).toHaveBeenCalledWith("Retry-After", expect.any(String));
   });
 
   it("uses the proxy-resolved client IP rather than the raw header", async () => {
@@ -265,6 +269,45 @@ describe("Auth rate limiting / throttles 5/min (T-AUTH-04)", () => {
         ttl: 60,
         includeEmail: false,
       });
+      expect(resolveAuthRateLimitBucket("POST", "/api/auth/sign-out/")).toEqual({
+        bucket: "signout",
+        limit: 30,
+        ttl: 60,
+        includeEmail: false,
+      });
+    });
+
+    it("keys signin by IP, IP+email (5/min), and global email ceiling (20/min) to avoid single-IP lockout DoS", async () => {
+      mockPipeline.exec.mockResolvedValue([
+        [null, 1],
+        [null, 60],
+        [null, 1],
+        [null, 60],
+        [null, 6], // global email count = 6 (still < 20 ceiling!)
+        [null, 55],
+      ]);
+
+      const signinReq = {
+        method: "POST",
+        url: "/api/auth/sign-in/email",
+        ip: "10.0.0.50",
+        body: { email: "victim@example.com" },
+        headers: {},
+        socket: { remoteAddress: "10.0.0.50" },
+      };
+      const signinCtx = {
+        switchToHttp: () => ({
+          getRequest: () => signinReq,
+          getResponse: () => ({ header: jest.fn() }),
+        }),
+      } as unknown as ExecutionContext;
+
+      const allowed = await guard.canActivate(signinCtx);
+      expect(allowed).toBe(true);
+      const incrCalls = mockPipeline.incr.mock.calls.map((c: unknown[]) => c[0] as string);
+      expect(incrCalls).toContain("rate_limit:auth:signin:ip:10.0.0.50");
+      expect(incrCalls).toContain("rate_limit:auth:signin:ip_email:10.0.0.50:victim@example.com");
+      expect(incrCalls).toContain("rate_limit:auth:signin:email:victim@example.com");
     });
 
     it("keys MFA attempts by IP + hashed two_factor cookie and invite mutations by IP + userId", async () => {

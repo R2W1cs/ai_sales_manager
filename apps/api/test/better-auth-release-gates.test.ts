@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { Writable } from "node:stream";
 import test, { after, before, describe } from "node:test";
 
-import { Reflector } from "@nestjs/core";
+import { APP_GUARD, Reflector } from "@nestjs/core";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { Test } from "@nestjs/testing";
 import * as argon2 from "argon2";
@@ -48,6 +48,7 @@ import { runCutoverSessionInvalidation } from "../prisma/cutover-invalidate-sess
 import { reconcileMemberToBusinessMember } from "../prisma/reconcile-business-member";
 import {
   ac,
+  AUTH_REVOCATION_CHANNEL,
   adminRole,
   auth,
   closeAuthRevocationPublisher,
@@ -63,11 +64,16 @@ import {
   AuthThrottlerGuard,
 } from "../src/auth/guards/auth-throttler.guard";
 import { configureApp, createHttpAdapter, nestAppOptions } from "../src/bootstrap";
+import { AuditService } from "../src/businesses/audit/audit.service";
 import { MembersController } from "../src/businesses/members/members.controller";
 import { MembersService } from "../src/businesses/members/members.service";
 import { WorkspacesController } from "../src/businesses/workspace/workspaces.controller";
 import { loggerOptions } from "../src/lib/logger";
 import { prisma } from "../src/lib/prisma";
+import { PlatformAdminController } from "../src/platform-admin/platform-admin.controller";
+import { PlatformAdminGuard } from "../src/platform-admin/platform-admin.guard";
+import { PlatformAdminService } from "../src/platform-admin/platform-admin.service";
+import { PlatformProvisioningService } from "../src/platform-admin/platform-provisioning.service";
 import { PRISMA_CLIENT } from "../src/platform/core/prisma.token";
 import { CsrfGuard } from "../src/platform/security/csrf.guard";
 import { PermissionsGuard } from "../src/platform/security/permissions.guard";
@@ -239,16 +245,40 @@ describe("Better Auth 1.7.27 Release Gates (Real HTTP + PostgreSQL + Redis + Soc
       Reflect.defineMetadata("design:paramtypes", [Reflector], PermissionsGuard);
       Reflect.defineMetadata("design:paramtypes", [MembersService], MembersController);
       Reflect.defineMetadata("design:paramtypes", [MembersService], WorkspacesController);
+      Reflect.defineMetadata(
+        "design:paramtypes",
+        [PlatformAdminService, PlatformProvisioningService],
+        PlatformAdminController,
+      );
 
       const moduleRef = await Test.createTestingModule({
-        controllers: [BetterAuthController, MembersController, WorkspacesController],
+        controllers: [
+          BetterAuthController,
+          MembersController,
+          WorkspacesController,
+          PlatformAdminController,
+        ],
         providers: [
           { provide: PRISMA_CLIENT, useValue: prisma },
           { provide: AuthRateLimiterService, useValue: limiter },
           AuthThrottlerGuard,
-          CsrfGuard,
+          { provide: APP_GUARD, useClass: CsrfGuard },
           TenantGuard,
           PermissionsGuard,
+          PlatformAdminGuard,
+          {
+            provide: AuditService,
+            useFactory: () => new AuditService(prisma),
+          },
+          {
+            provide: PlatformAdminService,
+            useFactory: (audit: AuditService) => new PlatformAdminService(audit, prisma),
+            inject: [AuditService],
+          },
+          {
+            provide: PlatformProvisioningService,
+            useValue: {},
+          },
           {
             provide: RealtimeGateway,
             useFactory: () => new RealtimeGateway(prisma),
@@ -288,6 +318,8 @@ describe("Better Auth 1.7.27 Release Gates (Real HTTP + PostgreSQL + Redis + Soc
     try {
       await clearRateLimitKeys();
       for (const bId of createdBusinessIds) {
+        await prisma.auditLog.deleteMany({ where: { business_id: bId } });
+        await prisma.idempotencyKey.deleteMany({ where: { business_id: bId } });
         await prisma.subscription.deleteMany({ where: { business_id: bId } });
         await prisma.invitation.deleteMany({ where: { organizationId: bId } });
         await prisma.member.deleteMany({ where: { organizationId: bId } });
@@ -1261,6 +1293,374 @@ describe("Better Auth 1.7.27 Release Gates (Real HTTP + PostgreSQL + Redis + Soc
       replicaB.onModuleDestroy();
       await new Promise<void>((resolveClose) => httpServer.close(() => resolveClose()));
     }
+  });
+
+  test("Gate 7: Security hardening guarantees (disabled BA routes, revocation hooks, MFA last_login_at, full-seat re-invite rotation, break-glass MFA reset)", async () => {
+    await clearRateLimitKeys();
+    const { businessId } = await seedPlanAndWorkspace(2);
+    const ownerRoleRow = await getOrCreateGlobalRole("owner");
+
+    // 1. Seed verified owner and operator
+    const { hashPassword } = await import("better-auth/crypto");
+    const ownerEmail = `g7_owner_${RUN_TAG}@example.com`;
+    const ownerPw = "OwnerStrong!Pass123";
+    const newOwnerPw = "OwnerRotated!Pass123";
+    const ownerId = crypto.randomUUID();
+    await prisma.user.create({
+      data: {
+        id: ownerId,
+        email: ownerEmail,
+        name: "Gate 7 Owner",
+        emailVerified: true,
+        email_verified_at: new Date(),
+        twoFactorEnabled: false,
+      },
+    });
+    createdUserIds.push(ownerId);
+    await prisma.account.create({
+      data: {
+        id: crypto.randomUUID(),
+        accountId: ownerId,
+        providerId: "credential",
+        userId: ownerId,
+        password: await hashPassword(ownerPw),
+      },
+    });
+    const ownerMemberId = crypto.randomUUID();
+    await prisma.member.create({
+      data: { id: crypto.randomUUID(), organizationId: businessId, userId: ownerId, role: "owner" },
+    });
+    await prisma.businessMember.create({
+      data: {
+        id: ownerMemberId,
+        business_id: businessId,
+        user_id: ownerId,
+        role_id: ownerRoleRow.id,
+      },
+    });
+
+    const ownerJar = new CookieJar();
+    assert.equal(
+      (
+        await httpJson("/api/auth/sign-in/email", {
+          jar: ownerJar,
+          body: { email: ownerEmail, password: ownerPw },
+        })
+      ).status,
+      200,
+    );
+
+    // Enroll owner in TOTP
+    const enableRes = await httpJson("/api/auth/two-factor/enable", {
+      jar: ownerJar,
+      body: { password: ownerPw },
+    });
+    assert.equal(enableRes.status, 200);
+    const ownerSecret = extractSecretFromTotpUri(String(enableRes.data.totpURI ?? ""));
+    assert.ok(ownerSecret.length >= 16);
+    assert.equal(
+      (
+        await httpJson("/api/auth/two-factor/verify-totp", {
+          jar: ownerJar,
+          body: { code: generateTotp(ownerSecret) },
+        })
+      ).status,
+      200,
+    );
+
+    // 2. Disabled Better Auth routes return 404
+    assert.equal(
+      (await httpJson("/api/auth/organization/list", { method: "GET", jar: ownerJar })).status,
+      404,
+    );
+    assert.equal(
+      (
+        await httpJson("/api/auth/organization/get-full-organization", {
+          method: "GET",
+          jar: ownerJar,
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (
+        await httpJson("/api/auth/two-factor/get-totp-uri", {
+          jar: ownerJar,
+          body: { password: ownerPw },
+        })
+      ).status,
+      404,
+    );
+
+    // 3. Re-invite at full seat capacity (maxSeats = 2: 1 owner + 1 pending invite) rotates token
+    const inviteeEmail = `g7_invitee_${RUN_TAG}@example.com`;
+    const firstInviteRes = await httpJson(`/api/v1/businesses/${businessId}/invitations`, {
+      jar: ownerJar,
+      headers: {
+        "x-business-id": businessId,
+        "Idempotency-Key": `idem-g7-inv1-${RUN_TAG}`,
+      },
+      body: { email: inviteeEmail, role: "employee" },
+    });
+    assert.equal(firstInviteRes.status, 201);
+    const firstInviteId = String(firstInviteRes.data.id ?? "");
+    assert.ok(firstInviteId);
+
+    const secondInviteRes = await httpJson(`/api/v1/businesses/${businessId}/invitations`, {
+      jar: ownerJar,
+      headers: {
+        "x-business-id": businessId,
+        "Idempotency-Key": `idem-g7-inv2-${RUN_TAG}`,
+      },
+      body: { email: inviteeEmail, role: "admin" },
+    });
+    assert.equal(secondInviteRes.status, 201);
+    const secondInviteId = String(secondInviteRes.data.id ?? "");
+    assert.ok(secondInviteId);
+    assert.notEqual(secondInviteId, firstInviteId);
+    const oldInvite = await prisma.invitation.findUnique({ where: { id: firstInviteId } });
+    assert.equal(oldInvite, null);
+
+    // Re-inviting an email that previously accepted and was later removed must not hit P2002
+    await prisma.invitation.delete({ where: { id: secondInviteId } });
+    const returningEmail = `g7_returning_${RUN_TAG}@example.com`;
+    await prisma.invitation.create({
+      data: {
+        id: crypto.randomUUID(),
+        organizationId: businessId,
+        business_id: businessId,
+        email: returningEmail,
+        role: "employee",
+        status: "accepted",
+        accepted_at: new Date(Date.now() - 60_000),
+        expiresAt: new Date(Date.now() + 86_400_000),
+        inviterId: ownerId,
+        invited_by_user_id: ownerId,
+      },
+    });
+    const returningInviteRes = await httpJson(`/api/v1/businesses/${businessId}/invitations`, {
+      jar: ownerJar,
+      headers: {
+        "x-business-id": businessId,
+        "Idempotency-Key": `idem-g7-returning-${RUN_TAG}`,
+      },
+      body: { email: returningEmail, role: "employee" },
+    });
+    assert.equal(returningInviteRes.status, 201);
+
+    // 4. MFA login populates last_login_at & password/revoke hooks emit Redis revocation events
+    await prisma.user.update({ where: { id: ownerId }, data: { last_login_at: null } });
+    const revSub = redis.duplicate();
+    const revEvents: Array<{ type?: string; userId?: string; excludeSessionId?: string }> = [];
+    await revSub.subscribe(AUTH_REVOCATION_CHANNEL);
+    revSub.on("message", (_ch, raw) => {
+      try {
+        revEvents.push(
+          JSON.parse(raw) as { type?: string; userId?: string; excludeSessionId?: string },
+        );
+      } catch {
+        // ignore
+      }
+    });
+
+    const mfaLoginJar = new CookieJar();
+    const mfaStep1 = await httpJson("/api/auth/sign-in/email", {
+      jar: mfaLoginJar,
+      body: { email: ownerEmail, password: ownerPw },
+    });
+    assert.equal(mfaStep1.status, 200);
+    assert.equal(
+      (
+        await httpJson("/api/auth/two-factor/verify-totp", {
+          jar: mfaLoginJar,
+          body: { code: generateTotp(ownerSecret) },
+        })
+      ).status,
+      200,
+    );
+
+    const refreshedOwner = await prisma.user.findUnique({
+      where: { id: ownerId },
+      select: { last_login_at: true },
+    });
+    assert.ok(refreshedOwner?.last_login_at, "MFA sign-in must update last_login_at");
+
+    // Failed password change must NOT emit any revocation event
+    revEvents.length = 0;
+    const failedChangePwRes = await httpJson("/api/auth/change-password", {
+      jar: mfaLoginJar,
+      body: {
+        currentPassword: "WrongCurrentPassword!1",
+        newPassword: newOwnerPw,
+        revokeOtherSessions: true,
+      },
+    });
+    assert.ok(failedChangePwRes.status >= 400);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(
+      revEvents.some((e) => e.type === "session_revoked" && e.userId === ownerId),
+      false,
+      "failed change-password must NOT emit session_revoked",
+    );
+
+    const changePwRes = await httpJson("/api/auth/change-password", {
+      jar: mfaLoginJar,
+      body: { currentPassword: ownerPw, newPassword: newOwnerPw, revokeOtherSessions: true },
+    });
+    assert.equal(changePwRes.status, 200);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(
+      revEvents.some((e) => e.type === "session_revoked" && e.userId === ownerId),
+      "change-password with revokeOtherSessions must emit session_revoked",
+    );
+
+    revEvents.length = 0;
+    const revokeAllRes = await httpJson("/api/auth/revoke-sessions", {
+      jar: mfaLoginJar,
+      body: {},
+    });
+    assert.equal(revokeAllRes.status, 200);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(
+      revEvents.some(
+        (e) => e.type === "session_revoked" && e.userId === ownerId && !e.excludeSessionId,
+      ),
+      "revoke-sessions must emit full user session_revoked event",
+    );
+
+    // 5. Break-glass operator MFA reset
+    await clearRateLimitKeys();
+    const opEmail = `g7_operator_${RUN_TAG}@example.com`;
+    const opPw = "OperatorStrong!Pass123";
+    const opId = crypto.randomUUID();
+    await prisma.user.create({
+      data: {
+        id: opId,
+        email: opEmail,
+        name: "Gate 7 Operator",
+        emailVerified: true,
+        email_verified_at: new Date(),
+        platform_admin: true,
+        twoFactorEnabled: false,
+      },
+    });
+    createdUserIds.push(opId);
+    await prisma.account.create({
+      data: {
+        id: crypto.randomUUID(),
+        accountId: opId,
+        providerId: "credential",
+        userId: opId,
+        password: await hashPassword(opPw),
+      },
+    });
+
+    const opJar = new CookieJar();
+    assert.equal(
+      (
+        await httpJson("/api/auth/sign-in/email", {
+          jar: opJar,
+          body: { email: opEmail, password: opPw },
+        })
+      ).status,
+      200,
+    );
+    const opEnable = await httpJson("/api/auth/two-factor/enable", {
+      jar: opJar,
+      body: { password: opPw },
+    });
+    assert.equal(opEnable.status, 200);
+    const opSecret = extractSecretFromTotpUri(String(opEnable.data.totpURI ?? ""));
+    assert.equal(
+      (
+        await httpJson("/api/auth/two-factor/verify-totp", {
+          jar: opJar,
+          body: { code: generateTotp(opSecret) },
+        })
+      ).status,
+      200,
+    );
+
+    // Sign owner back in with new password + TOTP so active session exists prior to reset
+    const freshOwnerJar = new CookieJar();
+    assert.equal(
+      (
+        await httpJson("/api/auth/sign-in/email", {
+          jar: freshOwnerJar,
+          body: { email: ownerEmail, password: newOwnerPw },
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await httpJson("/api/auth/two-factor/verify-totp", {
+          jar: freshOwnerJar,
+          body: { code: generateTotp(ownerSecret) },
+        })
+      ).status,
+      200,
+    );
+
+    const selfResetRes = await httpJson(
+      `/api/v1/platform/businesses/${businessId}/members/${opId}/mfa/reset`,
+      {
+        jar: opJar,
+        headers: { "Idempotency-Key": `idem-g7-self-${RUN_TAG}` },
+        body: { reason: "Self reset must be rejected" },
+      },
+    );
+    assert.equal(selfResetRes.status, 403);
+
+    revEvents.length = 0;
+    const resetRes = await httpJson(
+      `/api/v1/platform/businesses/${businessId}/members/${ownerId}/mfa/reset`,
+      {
+        jar: opJar,
+        headers: { "Idempotency-Key": `idem-g7-reset-${RUN_TAG}` },
+        body: { reason: "Hardware authenticator destroyed; verified by call" },
+      },
+    );
+    assert.equal(resetRes.status, 200);
+    assert.equal(resetRes.data.reset, true);
+    assert.ok(Number(resetRes.data.sessionsRevoked) >= 1);
+
+    // Replay with same Idempotency-Key returns cached result
+    const resetReplay = await httpJson(
+      `/api/v1/platform/businesses/${businessId}/members/${ownerId}/mfa/reset`,
+      {
+        jar: opJar,
+        headers: { "Idempotency-Key": `idem-g7-reset-${RUN_TAG}` },
+        body: { reason: "Hardware authenticator destroyed; verified by call" },
+      },
+    );
+    assert.equal(resetReplay.status, 200);
+    assert.deepEqual(resetReplay.data, resetRes.data);
+
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(
+      revEvents.some((e) => e.type === "mfa_changed" && e.userId === ownerId),
+      "break-glass MFA reset must publish mfa_changed",
+    );
+
+    const ownerAfterReset = await prisma.user.findUnique({
+      where: { id: ownerId },
+      select: { twoFactorEnabled: true },
+    });
+    assert.equal(ownerAfterReset?.twoFactorEnabled, false);
+    assert.equal(await prisma.twoFactor.count({ where: { userId: ownerId } }), 0);
+    assert.equal(await prisma.session.count({ where: { userId: ownerId } }), 0);
+
+    const resetAudit = await prisma.auditLog.findFirst({
+      where: {
+        business_id: businessId,
+        action: "operator.member.mfa_reset",
+        entity_id: ownerMemberId,
+      },
+    });
+    assert.ok(resetAudit, "break-glass MFA reset must write audit log on membership.id");
+
+    await revSub.quit();
   });
 
   test("Gate 6: Single rate limiter enforces exact configured boundaries per bucket", async () => {

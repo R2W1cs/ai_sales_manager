@@ -4,6 +4,7 @@ import {
   CreditCard,
   MessageCircle,
   Settings as SettingsIcon,
+  Shield,
   Sparkles,
   Truck,
   Users,
@@ -18,13 +19,14 @@ import { SettingsBillingTab } from "@/components/settings/settings-billing-tab";
 import { SettingsChannelsTab } from "@/components/settings/settings-channels-tab";
 import { SettingsPersonalityTab } from "@/components/settings/settings-personality-tab";
 import { SettingsRulesTab } from "@/components/settings/settings-rules-tab";
+import { SettingsSecurityTab } from "@/components/settings/settings-security-tab";
 import { SettingsTeamTab } from "@/components/settings/settings-team-tab";
 import { Container } from "@/components/ui/container";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Stack } from "@/components/ui/stack";
 import { Wrapper } from "@/components/ui/wrapper";
 
-export type SettingsTabKey = "personality" | "channels" | "rules" | "team" | "billing";
+export type SettingsTabKey = "personality" | "channels" | "rules" | "team" | "security" | "billing";
 
 export default function SettingsPage(): React.ReactElement {
   const t = useTranslations("settings");
@@ -44,7 +46,14 @@ export default function SettingsPage(): React.ReactElement {
   useEffect(() => {
     const handleHashChange = () => {
       const hash = window.location.hash.replace("#", "") as SettingsTabKey;
-      const validTabs: SettingsTabKey[] = ["personality", "channels", "rules", "team", "billing"];
+      const validTabs: SettingsTabKey[] = [
+        "personality",
+        "channels",
+        "rules",
+        "team",
+        "security",
+        "billing",
+      ];
       if (validTabs.includes(hash)) {
         if (hash === "billing" && currentRole && currentRole !== "owner") {
           setActiveTab("personality");
@@ -111,6 +120,12 @@ export default function SettingsPage(): React.ReactElement {
       label: t("tabTeam"),
       icon: Users,
       testId: "tab-trigger-team",
+    },
+    {
+      key: "security" as const,
+      label: t("tabSecurity"),
+      icon: Shield,
+      testId: "tab-trigger-security",
     },
     // Invariant: Billing tab is strictly visible to OWNER
     ...(isOwner
@@ -185,6 +200,7 @@ export default function SettingsPage(): React.ReactElement {
             {activeTab === "channels" && <SettingsChannelsTab businessId={currentBusinessId} />}
             {activeTab === "rules" && <SettingsRulesTab businessId={currentBusinessId} />}
             {activeTab === "team" && <SettingsTeamTab businessId={currentBusinessId} />}
+            {activeTab === "security" && <SettingsSecurityTab />}
             {activeTab === "billing" && isOwner && (
               <SettingsBillingTab businessId={currentBusinessId} isOwner={isOwner} />
             )}

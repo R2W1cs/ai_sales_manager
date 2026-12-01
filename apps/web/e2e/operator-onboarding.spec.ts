@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+import { setMockSessionCookie } from "./helpers/auth-cookie";
+
 test.describe("Operator Client Provisioning & Onboarding Console", () => {
   test("Operator provisions a pilot client, copies invite link, and manages pending owner invite", async ({
     page,
@@ -20,6 +22,8 @@ test.describe("Operator Client Provisioning & Onboarding Console", () => {
       createdAt: "2026-01-01T00:00:00.000Z",
       platformAdmin: true,
     };
+
+    await setMockSessionCookie(page);
 
     await page.route("**/api/auth/get-session", async (route) => {
       await route.fulfill({
@@ -275,6 +279,8 @@ test.describe("Operator Client Provisioning & Onboarding Console", () => {
       createdAt: "2026-01-01T00:00:00.000Z",
       platformAdmin: false,
     };
+
+    await setMockSessionCookie(page);
 
     await page.route("**/api/auth/get-session", async (route) => {
       await route.fulfill({

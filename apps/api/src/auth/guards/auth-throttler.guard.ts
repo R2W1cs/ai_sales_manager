@@ -1,6 +1,6 @@
 import * as crypto from "node:crypto";
 
-import type { CanActivate, ExecutionContext } from "@nestjs/common";
+import type { CanActivate, ExecutionContext, OnModuleDestroy } from "@nestjs/common";
 import { HttpException, HttpStatus, Injectable, Logger, Optional } from "@nestjs/common";
 import Redis from "ioredis";
 
@@ -23,6 +23,8 @@ export interface RateLimitBucketConfig {
 }
 
 const DEFAULT_BUCKET_WINDOW_SECONDS = 60;
+const FALLBACK_STORE_MAX_ENTRIES = 10_000;
+const GLOBAL_EMAIL_CEILING_MULTIPLIER = 4;
 
 /**
  * Resolves the authoritative rate-limit bucket and threshold for a request path + method.
@@ -36,7 +38,8 @@ export function resolveAuthRateLimitBucket(
   fallback?: { limit?: number; ttl?: number },
 ): RateLimitBucketConfig {
   const normalizedMethod = (method || "POST").toUpperCase();
-  const path = (rawPath || "").split("?")[0] || "";
+  const pathWithoutQuery = (rawPath || "").split("?")[0] || "";
+  const path = pathWithoutQuery.toLowerCase().replace(/\/+$/, "");
 
   if (!path) {
     return {
@@ -60,6 +63,16 @@ export function resolveAuthRateLimitBucket(
     return {
       bucket: "session_read",
       limit: 120,
+      ttl: DEFAULT_BUCKET_WINDOW_SECONDS,
+      includeEmail: false,
+    };
+  }
+
+  // Sign-out mutation (allow legitimate logout retries without hitting strict 5/min default)
+  if (path.endsWith("/sign-out")) {
+    return {
+      bucket: "signout",
+      limit: 30,
       ttl: DEFAULT_BUCKET_WINDOW_SECONDS,
       includeEmail: false,
     };
@@ -166,10 +179,17 @@ function hashTwoFactorChallengeCookie(cookieHeader: string | string[] | undefine
   return `2fa:${digest}`;
 }
 
+interface RateLimitKeyTarget {
+  key: string;
+  limit: number;
+}
+
 @Injectable()
-export class AuthRateLimiterService {
+export class AuthRateLimiterService implements OnModuleDestroy {
   private readonly logger = new Logger(AuthRateLimiterService.name);
   private redis: Redis | null = null;
+  private readonly ownsRedis: boolean;
+  private readonly fallbackStore = new Map<string, { count: number; expiresAt: number }>();
   private readonly defaultLimit: number;
   private readonly defaultTtl: number;
   private readonly keyPrefix: string;
@@ -181,7 +201,9 @@ export class AuthRateLimiterService {
 
     if (redisClient) {
       this.redis = redisClient;
+      this.ownsRedis = false;
     } else {
+      this.ownsRedis = true;
       try {
         const redisUrl = env.REDIS_URL;
         if (redisUrl) {
@@ -213,17 +235,74 @@ export class AuthRateLimiterService {
     }
   }
 
+  async onModuleDestroy(): Promise<void> {
+    if (this.ownsRedis && this.redis) {
+      await this.redis.quit().catch(() => undefined);
+      this.redis = null;
+    }
+  }
+
+  private consumeFallback(
+    targets: RateLimitKeyTarget[],
+    ttl: number,
+  ): { allowed: true } | { allowed: false; retryAfter: number } {
+    const now = Date.now();
+    if (this.fallbackStore.size >= FALLBACK_STORE_MAX_ENTRIES) {
+      for (const [k, entry] of this.fallbackStore.entries()) {
+        if (entry.expiresAt <= now) {
+          this.fallbackStore.delete(k);
+        }
+      }
+      if (this.fallbackStore.size >= FALLBACK_STORE_MAX_ENTRIES) {
+        const excess = this.fallbackStore.size - FALLBACK_STORE_MAX_ENTRIES + 1;
+        let removed = 0;
+        for (const k of this.fallbackStore.keys()) {
+          this.fallbackStore.delete(k);
+          removed += 1;
+          if (removed >= excess) break;
+        }
+      }
+    }
+
+    let maxRetryAfter = 0;
+    let limitBreached = false;
+
+    for (const target of targets) {
+      const existing = this.fallbackStore.get(target.key);
+      let entry: { count: number; expiresAt: number };
+      if (!existing || existing.expiresAt <= now) {
+        entry = { count: 1, expiresAt: now + ttl * 1000 };
+        this.fallbackStore.set(target.key, entry);
+      } else {
+        entry = { count: existing.count + 1, expiresAt: existing.expiresAt };
+        this.fallbackStore.set(target.key, entry);
+      }
+
+      if (entry.count > target.limit) {
+        limitBreached = true;
+        const remainingSec = Math.max(1, Math.ceil((entry.expiresAt - now) / 1000));
+        if (remainingSec > maxRetryAfter) {
+          maxRetryAfter = remainingSec;
+        }
+      }
+    }
+
+    if (limitBreached) {
+      return {
+        allowed: false,
+        retryAfter: maxRetryAfter > 0 ? maxRetryAfter : ttl,
+      };
+    }
+
+    return { allowed: true };
+  }
+
   async consume(params: {
     ip: string;
     email?: string | null;
     actorKey?: string | null;
     bucketConfig: RateLimitBucketConfig;
   }): Promise<{ allowed: true } | { allowed: false; retryAfter: number }> {
-    const redis = this.redis;
-    if (!redis) {
-      return { allowed: true };
-    }
-
     const { bucket, limit, ttl, includeEmail } = params.bucketConfig;
     const prefix = bucket === "default" ? this.keyPrefix : `${this.keyPrefix}${bucket}:`;
     const ipKey = `${prefix}ip:${params.ip}`;
@@ -231,34 +310,54 @@ export class AuthRateLimiterService {
       includeEmail && typeof params.email === "string" && params.email.trim().length > 0
         ? params.email.toLowerCase().trim()
         : null;
-    const emailKey = normalizedEmail ? `${prefix}email:${normalizedEmail}` : null;
     const actorKey =
       typeof params.actorKey === "string" && params.actorKey.trim().length > 0
         ? `${prefix}actor:${params.actorKey.trim()}`
         : null;
-    const keysToCheck = [ipKey];
-    if (emailKey) keysToCheck.push(emailKey);
-    if (actorKey) keysToCheck.push(actorKey);
+
+    const targets: RateLimitKeyTarget[] = [{ key: ipKey, limit }];
+    if (normalizedEmail) {
+      if (bucket === "signin") {
+        // Pair IP+email at the strict limit to stop single-IP brute force without
+        // letting a spoofed/single attacker IP lock out a victim across all IPs,
+        // while still enforcing a distributed email ceiling.
+        targets.push({ key: `${prefix}ip_email:${params.ip}:${normalizedEmail}`, limit });
+        targets.push({
+          key: `${prefix}email:${normalizedEmail}`,
+          limit: limit * GLOBAL_EMAIL_CEILING_MULTIPLIER,
+        });
+      } else {
+        targets.push({ key: `${prefix}email:${normalizedEmail}`, limit });
+      }
+    }
+    if (actorKey) {
+      targets.push({ key: actorKey, limit });
+    }
+
+    const redis = this.redis;
+    if (!redis) {
+      return this.consumeFallback(targets, ttl);
+    }
 
     try {
       const pipeline = redis.pipeline();
-      for (const key of keysToCheck) {
-        pipeline.incr(key);
-        pipeline.ttl(key);
+      for (const target of targets) {
+        pipeline.incr(target.key);
+        pipeline.ttl(target.key);
       }
 
       const results = await pipeline.exec();
-      if (!results || results.length < keysToCheck.length * 2) {
-        return { allowed: true };
+      if (!results || results.length < targets.length * 2) {
+        return this.consumeFallback(targets, ttl);
       }
 
       let maxRetryAfter = 0;
       let limitBreached = false;
       const keysToExpire: string[] = [];
 
-      for (let i = 0; i < keysToCheck.length; i++) {
-        const key = keysToCheck[i];
-        if (!key) continue;
+      for (let i = 0; i < targets.length; i++) {
+        const target = targets[i];
+        if (!target) continue;
 
         const countResult = results[i * 2];
         const ttlResult = results[i * 2 + 1];
@@ -267,11 +366,11 @@ export class AuthRateLimiterService {
         let remainingTtl = typeof ttlResult?.[1] === "number" ? ttlResult[1] : -1;
 
         if (count === 1 || remainingTtl === -1) {
-          keysToExpire.push(key);
+          keysToExpire.push(target.key);
           remainingTtl = ttl;
         }
 
-        if (count > limit) {
+        if (count > target.limit) {
           limitBreached = true;
           const retryAfter = remainingTtl > 0 ? remainingTtl : ttl;
           if (retryAfter > maxRetryAfter) {
@@ -294,8 +393,8 @@ export class AuthRateLimiterService {
       return { allowed: true };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
-      this.logger.warn(`Rate limit check encountered error; failing open: ${message}`);
-      return { allowed: true };
+      this.logger.warn(`Rate limit Redis error; using bounded in-memory fallback: ${message}`);
+      return this.consumeFallback(targets, ttl);
     }
   }
 
