@@ -8,7 +8,7 @@ import {
 import { Queue, Worker, type Job } from "bullmq";
 
 import { logger } from "../../lib/logger";
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import { LeadScoringService, type ScoreConversationOptions } from "./lead-scoring.service";
 
 /**
@@ -58,6 +58,10 @@ export class LeadScoringProcessor implements OnModuleInit, OnModuleDestroy {
       this.queue ??= new Queue<ScoreLeadJobData>(SCORE_LEAD_QUEUE, {
         connection,
       });
+
+      if (!areWorkersEnabled()) {
+        return;
+      }
 
       this.worker = new Worker<ScoreLeadJobData>(
         SCORE_LEAD_QUEUE,

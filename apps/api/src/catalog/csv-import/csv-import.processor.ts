@@ -2,7 +2,7 @@ import { Injectable, type OnModuleDestroy, type OnModuleInit } from "@nestjs/com
 import { Queue, Worker, type Job } from "bullmq";
 
 import { logger } from "../../lib/logger";
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import { CsvImportService } from "./csv-import.service";
 
 export interface CatalogImportJobData {
@@ -29,6 +29,10 @@ export class CsvImportProcessor implements OnModuleInit, OnModuleDestroy {
       this.queue = new Queue<CatalogImportJobData>(CATALOG_IMPORT_QUEUE_NAME, {
         connection,
       });
+
+      if (!areWorkersEnabled()) {
+        return;
+      }
 
       this.worker = new Worker<CatalogImportJobData>(
         CATALOG_IMPORT_QUEUE_NAME,

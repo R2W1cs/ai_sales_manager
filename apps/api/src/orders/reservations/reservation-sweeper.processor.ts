@@ -10,7 +10,7 @@ import { Queue, Worker, type Job } from "bullmq";
 import { z } from "zod";
 
 import { logger } from "../../lib/logger";
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import {
   ReservationSweeperService,
   DEFAULT_SWEEP_BATCH_SIZE,
@@ -82,6 +82,10 @@ export class ReservationSweeperProcessor implements OnModuleInit, OnModuleDestro
           removeOnFail: 100,
         },
       });
+
+      if (!areWorkersEnabled()) {
+        return;
+      }
 
       // Register 1-minute repeatable cron job
       await this.setupRepeatableJob();

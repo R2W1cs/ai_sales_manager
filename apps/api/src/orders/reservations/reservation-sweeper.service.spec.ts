@@ -18,6 +18,7 @@ import { ReservationSweeperService, type SweepResult } from "./reservation-sweep
 // Mock BullMQ
 jest.mock("../../lib/queue.js", () => ({
   connection: {},
+  areWorkersEnabled: () => true,
 }));
 
 jest.mock("bullmq", () => {
