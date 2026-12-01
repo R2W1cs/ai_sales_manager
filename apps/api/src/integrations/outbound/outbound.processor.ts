@@ -6,7 +6,7 @@ import type { CanonicalOutbound } from "@app/shared";
 
 import { logger } from "../../lib/logger";
 import { prisma } from "../../lib/prisma";
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import { getDownloadUrl, getPublicUrl } from "../../lib/storage";
 import { MetaApiClient } from "../meta/meta-api.client";
 import { MetaOAuthService } from "../meta/meta-oauth.service";
@@ -43,6 +43,10 @@ export class OutboundProcessor implements OnModuleInit, OnModuleDestroy {
       this.queue ??= new Queue<DeliverOutboundJobData>(DELIVER_OUTBOUND_QUEUE, {
         connection,
       });
+
+      if (!areWorkersEnabled()) {
+        return;
+      }
 
       this.worker = new Worker<DeliverOutboundJobData>(
         DELIVER_OUTBOUND_QUEUE,

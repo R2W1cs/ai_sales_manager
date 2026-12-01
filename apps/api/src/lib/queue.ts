@@ -29,6 +29,10 @@ export function bullmqConnection(customUrl?: string): ConnectionOptions {
   throw new Error("Missing Redis connection configuration");
 }
 
+export function areWorkersEnabled(): boolean {
+  return env.WORKER_ENABLED !== "false";
+}
+
 export const connection: ConnectionOptions = bullmqConnection();
 
 export const DELIVER_OUTBOUND_QUEUE = "deliver_outbound";

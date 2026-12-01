@@ -8,8 +8,8 @@ import { PermissionsGuard } from "../../src/platform/security/permissions.guard"
 import { TenantGuard } from "../../src/platform/security/tenant.guard";
 import { startHttpApp, type HttpTestApp } from "./harness";
 
-jest.mock("../../src/lib/queue.js", () => ({ connection: {} }));
-jest.mock("../../src/lib/queue", () => ({ connection: {} }));
+jest.mock("../../src/lib/queue.js", () => ({ connection: {}, areWorkersEnabled: () => false }));
+jest.mock("../../src/lib/queue", () => ({ connection: {}, areWorkersEnabled: () => false }));
 
 const validBusinessId = "11111111-1111-4111-a111-111111111111";
 
