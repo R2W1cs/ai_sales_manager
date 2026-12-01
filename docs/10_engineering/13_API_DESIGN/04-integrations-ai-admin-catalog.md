@@ -105,3 +105,14 @@ Image POST returns `{ "id", "url" }` (signed GET). DB stores key/URL, not bytes.
 `PATCH /api/v1/business-rules/:id` — only `enabled` / `effective_to` on the current row. Do not mutate `payload` in place; POST a new version.
 
 ---
+
+## 12.5 Startup operator console
+
+| Method | Path                                               | Perm / Auth       | Notes                                                                    |
+| ------ | -------------------------------------------------- | ----------------- | ------------------------------------------------------------------------ |
+| `GET`  | `/api/v1/platform/overview`                        | Platform operator | Cross-tenant overview for `/operator` console                            |
+| `POST` | `/api/v1/platform/businesses`                      | Platform operator | Provision pilot store, subscription, starter AI/rules & owner invitation |
+| `GET`  | `/api/v1/platform/businesses/:id`                  | Platform operator | Per-tenant drilldown (onboarding & pending invites) for `/operator`      |
+| `POST` | `/api/v1/platform/businesses/:id/owner-invitation` | Platform operator | Reissue or update pending owner invitation while 0 active owners exist   |
+
+---

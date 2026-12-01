@@ -18,6 +18,8 @@ const CODE_TO_KEY: Record<string, string> = {
   EMAIL_NOT_VERIFIED: "emailNotVerified",
   email_not_verified: "emailNotVerified",
   email_verification_required: "emailNotVerified",
+  EMAIL_ALREADY_VERIFIED: "emailAlreadyVerified",
+  EMAIL_MISMATCH: "emailMismatch",
   INVITATION_REQUIRED: "invitationRequired",
   invitation_required: "invitationRequired",
   invite_email_mismatch: "inviteEmailMismatch",

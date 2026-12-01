@@ -10,12 +10,174 @@ import { CreateBusinessSchema } from "../dto/create-business.dto";
 import type { BusinessProfileResponse, UpdateBusinessDto } from "../dto/update-business.dto";
 import { UpdateBusinessSchema } from "../dto/update-business.dto";
 
+export interface InitializeWorkspaceParams {
+  name: string;
+  industry?: string;
+  country?: string;
+  defaultLanguage?: "fr" | "ar" | string;
+  timezone?: string;
+  currency?: string;
+}
+
+export function buildOrganizationSlug(name: string, businessId: string): string {
+  const baseSlug =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "shop";
+  return `${baseSlug}-${businessId.slice(0, 8)}`;
+}
+
 @Injectable()
 export class BusinessesService {
   private readonly prisma: PrismaClient;
 
   constructor(@Optional() prismaClient?: PrismaClient) {
     this.prisma = prismaClient ?? prisma;
+  }
+
+  /**
+   * Resolves (or creates) the system-wide `owner` Role row inside an active transaction.
+   */
+  async ensureSystemOwnerRoleInTx(tx: Prisma.TransactionClient): Promise<string> {
+    const ownerRole = await tx.role.findFirst({
+      where: { name: "owner", business_id: null },
+    });
+
+    if (ownerRole) {
+      return ownerRole.id;
+    }
+
+    const createdRole = await tx.role.create({
+      data: { name: "owner" },
+    });
+    return createdRole.id;
+  }
+
+  /**
+   * Creates a Business, 1:1 Better Auth Organization, starter AiAgent, AiSettings,
+   * starter BusinessRules, and BusinessOnboarding tracker inside an active transaction.
+   */
+  async initializeWorkspaceInTx(tx: Prisma.TransactionClient, params: InitializeWorkspaceParams) {
+    const industry = params.industry ?? "fashion";
+    const country = params.country ?? "TN";
+    const defaultLanguage = params.defaultLanguage ?? "fr";
+    const timezone = params.timezone ?? "Africa/Tunis";
+    const currency = params.currency ?? "TND";
+
+    const business = await tx.business.create({
+      data: {
+        name: params.name,
+        industry,
+        country,
+        default_language: defaultLanguage,
+        timezone,
+        currency,
+        settings: {},
+      },
+    });
+
+    await tx.organization.upsert({
+      where: { id: business.id },
+      update: { name: params.name },
+      create: {
+        id: business.id,
+        name: params.name,
+        slug: buildOrganizationSlug(params.name, business.id),
+      },
+    });
+
+    const aiAgent = await tx.aiAgent.create({
+      data: {
+        business_id: business.id,
+        name: "Sales Assistant",
+        language: params.defaultLanguage ?? "ar",
+        confidence_threshold: 0.65,
+        enabled: true,
+        greeting_template:
+          "3aslema! Ena l'assistant automatique mte3 el boutique. Najem n3awnek 3al produits, el soum (TND) w el stock. Bech ta7ki m3a agent humain, ekteb « agent » wala « humain ».",
+        fallback_template:
+          "Tawa n7awel el conversation l conseiller humain mte3 el boutique. Wa7da sgheira.",
+      },
+    });
+
+    await tx.aiSettings.create({
+      data: {
+        business_id: business.id,
+        model_primary: "gemini-3.5-flash",
+        model_fallback: "gpt-5.6-terra",
+        max_tokens: 400,
+        temperature: 0.4,
+        rag_top_k: 5,
+        include_product_images_in_context: false,
+        blocked_topics: [],
+        reply_mode: "approval_required",
+        lead_hot_min: 80,
+        lead_warm_min: 50,
+        reservation_ttl_minutes: 30,
+        inactivity_close_days: 30,
+      },
+    });
+
+    const now = new Date();
+    await tx.businessRule.createMany({
+      data: [
+        {
+          business_id: business.id,
+          rule_type: "delivery",
+          payload: {
+            zones: [
+              {
+                name: "Tunis",
+                fee: 5,
+                currency,
+                eta_hours: 24,
+              },
+            ],
+          },
+          priority: 100,
+          enabled: true,
+          effective_from: now,
+        },
+        {
+          business_id: business.id,
+          rule_type: "payment",
+          payload: {
+            methods: [{ code: "cod", label: "Cash on delivery" }],
+          },
+          priority: 100,
+          enabled: true,
+          effective_from: now,
+        },
+        {
+          business_id: business.id,
+          rule_type: "returns",
+          payload: {
+            window_days: 7,
+            conditions: "unworn, tags on",
+          },
+          priority: 100,
+          enabled: true,
+          effective_from: now,
+        },
+      ],
+    });
+
+    const onboarding = await tx.businessOnboarding.create({
+      data: {
+        business_id: business.id,
+        business_created: true,
+        channel_connected: false,
+        products_imported: false,
+        ai_configured: false,
+        playground_passed: false,
+        approval_trial_passed: false,
+        handoff_acknowledged: false,
+        ai_activated: false,
+      },
+    });
+
+    return { business, aiAgent, onboarding };
   }
 
   async createBusiness(
@@ -52,44 +214,10 @@ export class BusinessesService {
     }
 
     return this.prisma.$transaction(async (tx) => {
-      // 1. Resolve or create system owner role
-      const ownerRole = await tx.role.findFirst({
-        where: { name: "owner", business_id: null },
-      });
+      const roleId = await this.ensureSystemOwnerRoleInTx(tx);
+      const { business, aiAgent, onboarding } = await this.initializeWorkspaceInTx(tx, dto);
 
-      let roleId = ownerRole?.id;
-      if (!roleId) {
-        const createdRole = await tx.role.create({
-          data: { name: "owner" },
-        });
-        roleId = createdRole.id;
-      }
-
-      // 2. Insert business and sync Better Auth organization
-      const business = await tx.business.create({
-        data: {
-          name: dto.name,
-          industry: dto.industry ?? "fashion",
-          country: dto.country ?? "TN",
-          default_language: dto.defaultLanguage ?? "fr",
-          timezone: dto.timezone ?? "Africa/Tunis",
-          currency: dto.currency ?? "TND",
-          settings: {},
-        },
-      });
-
-      // Sync Better Auth organization
-      await tx.organization.upsert({
-        where: { id: business.id },
-        update: { name: dto.name },
-        create: {
-          id: business.id,
-          name: dto.name,
-          slug: dto.name.toLowerCase().replace(/[^a-z0-9]/g, "-") + "-" + business.id.slice(0, 8),
-        },
-      });
-
-      // 3. Insert membership (Owner) and sync Better Auth member
+      // Insert membership (Owner) and sync Better Auth member
       const membership = await tx.businessMember.create({
         data: {
           business_id: business.id,
@@ -114,100 +242,6 @@ export class BusinessesService {
           organizationId: business.id,
           userId,
           role: "owner",
-        },
-      });
-
-      // 4. Insert default AI agent
-      const aiAgent = await tx.aiAgent.create({
-        data: {
-          business_id: business.id,
-          name: "Sales Assistant",
-          language: dto.defaultLanguage ?? "ar",
-          confidence_threshold: 0.65,
-          enabled: true,
-          greeting_template:
-            "3aslema! Ena l'assistant automatique mte3 el boutique. Najem n3awnek 3al produits, el soum (TND) w el stock. Bech ta7ki m3a agent humain, ekteb « agent » wala « humain ».",
-          fallback_template:
-            "Tawa n7awel el conversation l conseiller humain mte3 el boutique. Wa7da sgheira.",
-        },
-      });
-
-      // 5. Insert AI settings (reply_mode = 'approval_required')
-      await tx.aiSettings.create({
-        data: {
-          business_id: business.id,
-          model_primary: "gemini-3.5-flash",
-          model_fallback: "gpt-5.6-terra",
-          max_tokens: 400,
-          temperature: 0.4,
-          rag_top_k: 5,
-          include_product_images_in_context: false,
-          blocked_topics: [],
-          reply_mode: "approval_required",
-          lead_hot_min: 80,
-          lead_warm_min: 50,
-          reservation_ttl_minutes: 30,
-          inactivity_close_days: 30,
-        },
-      });
-
-      // 6. Insert starter business rules
-      const now = new Date();
-      await tx.businessRule.createMany({
-        data: [
-          {
-            business_id: business.id,
-            rule_type: "delivery",
-            payload: {
-              zones: [
-                {
-                  name: "Tunis",
-                  fee: 5,
-                  currency: dto.currency ?? "TND",
-                  eta_hours: 24,
-                },
-              ],
-            },
-            priority: 100,
-            enabled: true,
-            effective_from: now,
-          },
-          {
-            business_id: business.id,
-            rule_type: "payment",
-            payload: {
-              methods: [{ code: "cod", label: "Cash on delivery" }],
-            },
-            priority: 100,
-            enabled: true,
-            effective_from: now,
-          },
-          {
-            business_id: business.id,
-            rule_type: "returns",
-            payload: {
-              window_days: 7,
-              conditions: "unworn, tags on",
-            },
-            priority: 100,
-            enabled: true,
-            effective_from: now,
-          },
-        ],
-      });
-
-      // 7. Insert onboarding tracker
-      const onboarding = await tx.businessOnboarding.create({
-        data: {
-          business_id: business.id,
-          business_created: true,
-          channel_connected: false,
-          products_imported: false,
-          ai_configured: false,
-          playground_passed: false,
-          approval_trial_passed: false,
-          handoff_acknowledged: false,
-          ai_activated: false,
         },
       });
 
