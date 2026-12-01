@@ -5,11 +5,8 @@ import { AiGatewayService, type AiGenerationResult } from "./ai-gateway.service"
 const DEFAULT_ATTEMPT_TIMEOUT_MS = 15_000;
 const MODEL_OUTAGE_CODE = "MODEL_OUTAGE" as const;
 
-export const MODEL_FALLBACK_CHAIN = [
-  "gemini-3.5-flash",
-  "gpt-5.6-terra",
-  "claude-sonnet-5",
-] as const;
+// Sole customer-reply writer with 1 transient retry before HUMAN_REQUIRED handoff (ADR-028).
+export const MODEL_FALLBACK_CHAIN = ["meta/muse-spark-1.3", "meta/muse-spark-1.3"] as const;
 
 type GenerationRequest = Parameters<AiGatewayService["generateText"]>[0];
 

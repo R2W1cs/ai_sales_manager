@@ -79,12 +79,11 @@ export interface TurnResult {
 }
 
 /**
- * 15_AI_ARCHITECTURE §8.1 Caps & Pinned Models (11 §9.0)
+ * 15_AI_ARCHITECTURE §8.1 Caps & Pinned Models (11 §9.0, ADR-028)
  */
 const MAX_TOOL_INVOCATIONS = 8;
-const DEFAULT_PRIMARY_MODEL = "gemini-3.5-flash";
-const DEFAULT_FALLBACK_MODEL = "gpt-5.6-terra";
-const DEFAULT_FALLBACK_2_MODEL = "claude-sonnet-5";
+const DEFAULT_PRIMARY_MODEL = "meta/muse-spark-1.3";
+const DEFAULT_FALLBACK_MODEL = "none";
 
 @Injectable()
 export class OrchestratorService {
@@ -811,7 +810,11 @@ export class OrchestratorService {
       }
     }
 
-    const candidateModels = [primaryModel, fallbackModel, DEFAULT_FALLBACK_2_MODEL];
+    // ADR-028: single customer-reply writer with 1 transient retry before HUMAN_REQUIRED handoff.
+    const candidateModels =
+      fallbackModel && fallbackModel !== "none" && fallbackModel !== primaryModel
+        ? [primaryModel, fallbackModel]
+        : [primaryModel, primaryModel];
 
     if (this.aiGateway.isConfigured()) {
       const result = await this.modelFallback.generate({
