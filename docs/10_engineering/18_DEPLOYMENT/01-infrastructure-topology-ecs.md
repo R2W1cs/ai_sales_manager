@@ -1,14 +1,17 @@
 # 18 — Deployment
 
-| Field       | Value                                                                                               |
-| ----------- | --------------------------------------------------------------------------------------------------- |
-| Document ID | `18_DEPLOYMENT`                                                                                     |
-| Status      | Approved — canonical for hosting, release, and ops                                                  |
-| Owner       | Engineering                                                                                         |
-| Depends on  | `10_ARCHITECTURE.md`, `11_TECH_STACK.md`, `01_PRODUCT_REQUIREMENTS.md` (NFR-OPS / SCAL / REL / SEC) |
-| Upstream    | `docs/AI_Sales_Agent_Brain_Dump.md` → `# Infrastructure`                                            |
+| Field       | Value                                                                                                |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| Document ID | `18_DEPLOYMENT`                                                                                      |
+| Status      | Approved — pilot uses Single-VPS Compose (`ADR-029`); AWS ECS Fargate is the post-pilot scale target |
+| Owner       | Engineering                                                                                          |
+| Depends on  | `10_ARCHITECTURE.md`, `11_TECH_STACK.md`, `01_PRODUCT_REQUIREMENTS.md` (NFR-OPS / SCAL / REL / SEC)  |
+| Upstream    | `docs/AI_Sales_Agent_Brain_Dump.md` → `# Infrastructure`                                             |
 
 Module cuts stay in `10_ARCHITECTURE.md`. Package and model IDs stay in `11_TECH_STACK.md`. Auth/RBAC stay in `17_SECURITY_DESIGN.md`.
+
+> [!NOTE]
+> **Pilot phase (`ADR-029`):** Initial merchant pilots (1–5+ shops) run on a single VPS using [`docker-compose.prod.yml`](../../../docker-compose.prod.yml), [`deploy/Caddyfile`](../../../deploy/Caddyfile), and [`scripts/deploy-vps.sh`](../../../scripts/deploy-vps.sh) (`web:3000`, `api:4000`, `worker`, `postgres` + `pgvector`, `redis`, `minio`, `caddy` TLS) with webhooks at `https://<API_DOMAIN>/api/v1/webhooks/meta`. The sections below specify the **AWS ECS Fargate** target once traffic or SLA justifies scaling off a single box.
 
 ---
 
@@ -37,15 +40,15 @@ Apex domain is OQ-49. Hostnames are fixed:
 | DNS            | Cloudflare   | ALB target       | Traffic                                         |
 | -------------- | ------------ | ---------------- | ----------------------------------------------- |
 | `app.<apex>`   | Proxied      | `frontend` :3000 | Merchant UI                                     |
-| `api.<apex>`   | Proxied      | `backend` :3000  | REST `/api/v1` + Socket.IO `/socket.io`         |
-| `hooks.<apex>` | **DNS-only** | `backend` :3000  | `POST /api/v1/webhooks/meta` and `/deauthorize` |
+| `api.<apex>`   | Proxied      | `backend` :4000  | REST `/api/v1` + Socket.IO `/socket.io`         |
+| `hooks.<apex>` | **DNS-only** | `backend` :4000  | `POST /api/v1/webhooks/meta` and `/deauthorize` |
 
-Meta webhook callback URL: `https://hooks.<apex>/api/v1/webhooks/meta`. Deauthorize Callback URL: `https://hooks.<apex>/api/v1/webhooks/meta/deauthorize` (`16`).
+Meta webhook callback URL (ECS target): `https://hooks.<apex>/api/v1/webhooks/meta` (single-VPS pilot uses `https://<API_DOMAIN>/api/v1/webhooks/meta` per `ADR-029`). Deauthorize Callback URL: `/api/v1/webhooks/meta/deauthorize` (`16`).
 
 | Process  | Container port | Public  |
 | -------- | -------------- | ------- |
 | frontend | 3000           | via ALB |
-| backend  | 3000           | via ALB |
+| backend  | 4000           | via ALB |
 | worker   | none           | none    |
 
 AWS names: `aisales-{env}-*` where `{env}` is `staging` or `prod`. ECS cluster `aisales-{env}`. Services `frontend`, `backend`, `worker`.
@@ -78,7 +81,7 @@ Cloudflare
         |
    ┌────┴────┐
 frontend   backend (HTTP + Socket.IO)
-   :3000      :3000
+   :3000      :4000
                |
         ┌──────┼──────┐
        RDS   Redis   worker (no listener)
@@ -105,7 +108,7 @@ ECS: `awsvpc`, `assignPublicIp = ENABLED`. RDS/Redis: no public IP. Inbound to t
 | -------------- | ----------------------------------------- | -------------------------------- |
 | `alb`          | 80/443 from `0.0.0.0/0`                   | to `ecs-frontend`, `ecs-backend` |
 | `ecs-frontend` | 3000 from `alb`                           | 443 (not required at runtime)    |
-| `ecs-backend`  | 3000 from `alb`                           | 443, 5432→rds, 6379→redis        |
+| `ecs-backend`  | 4000 from `alb`                           | 443, 5432→rds, 6379→redis        |
 | `ecs-worker`   | none                                      | same as backend                  |
 | `rds`          | 5432 from backend + worker + migrate task | —                                |
 | `redis`        | 6379 from backend + worker                | —                                |

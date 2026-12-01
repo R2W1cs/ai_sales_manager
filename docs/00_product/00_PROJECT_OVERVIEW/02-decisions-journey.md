@@ -146,21 +146,21 @@ Three properties of this picture are load-bearing:
 
 Full justification and version policy: `docs/10_engineering/11_TECH_STACK.md`.
 
-| Layer                     | Choice                                                                                               |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Backend language          | TypeScript                                                                                           |
-| Backend framework         | NestJS (modular monolith)                                                                            |
-| API style                 | REST under `/api/v1`                                                                                 |
-| Database                  | PostgreSQL + `pgvector`                                                                              |
-| Cache / locks / queues    | Redis                                                                                                |
-| Job processing            | BullMQ                                                                                               |
-| Frontend                  | Next.js                                                                                              |
-| Realtime                  | WebSocket (Socket.IO) via NestJS gateway, Redis adapter for fan-out                                  |
-| Containerisation          | Docker                                                                                               |
-| Cloud                     | **AWS ECS Fargate from day one** — three services. Canonical: `docs/10_engineering/18_DEPLOYMENT.md` |
-| AI — customer reply       | Google **`gemini-3.5-flash`** (Arabizi); fallback `gpt-5.6-terra`, then `claude-sonnet-5`            |
-| AI — classifier / summary | OpenAI **`gpt-5.6-luna`**                                                                            |
-| AI — embeddings           | OpenAI **`text-embedding-3-small`**                                                                  |
-| Channels (MVP)            | Meta official APIs: Instagram Messaging API + Messenger Platform API (WhatsApp Cloud API → Phase 2)  |
+| Layer                     | Choice                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Backend language          | TypeScript                                                                                                                |
+| Backend framework         | NestJS (modular monolith)                                                                                                 |
+| API style                 | REST under `/api/v1`                                                                                                      |
+| Database                  | PostgreSQL + `pgvector`                                                                                                   |
+| Cache / locks / queues    | Redis                                                                                                                     |
+| Job processing            | BullMQ                                                                                                                    |
+| Frontend                  | Next.js                                                                                                                   |
+| Realtime                  | WebSocket (Socket.IO) via NestJS gateway, Redis adapter for fan-out                                                       |
+| Containerisation          | Docker                                                                                                                    |
+| Cloud                     | **Single-VPS Docker Compose** for early pilots (`ADR-029`); **AWS ECS Fargate** (`18_DEPLOYMENT.md`) for post-pilot scale |
+| AI — customer reply       | Meta **`meta/muse-spark-1.3`** Standard (sole reply writer; 1 retry → human handoff, `ADR-028`)                           |
+| AI — classifier / summary | Deterministic rules first; OpenAI **`gpt-5.6-luna`** (`gpt-4o-mini`) on ambiguous turns & summaries                       |
+| AI — embeddings           | OpenAI **`text-embedding-3-small`** (behind exact/lexical SKU matching)                                                   |
+| Channels (MVP)            | Meta official APIs: Instagram Messaging API + Messenger Platform API (WhatsApp Cloud API → Phase 2)                       |
 
 ---
