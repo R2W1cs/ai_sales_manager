@@ -2,7 +2,7 @@
 id: T-OPS-05
 parent: T-OPS-05
 wave: W10
-status: pending
+status: done
 optional: false
 depends:
   - T-INT-04
