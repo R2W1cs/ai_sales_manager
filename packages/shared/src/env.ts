@@ -34,6 +34,7 @@ export const serverEnvSchema = z
     BETTER_AUTH_URL: z.url().default("http://localhost:4000"),
     RESEND_API_KEY: nonempty.optional(),
     EMAIL_FROM: nonempty.default("AI Sales <noreply@ai-sales.app>"),
+    EMAIL_TRANSPORT: z.enum(["console", "resend"]).optional(),
 
     ENCRYPTION_KEY: secret32.optional(),
 
@@ -114,6 +115,15 @@ export const serverEnvSchema = z
         input: ctx.value,
         path: ["BETTER_AUTH_SECRET"],
         message: "Production BETTER_AUTH_SECRET must not use the local development fallback",
+      });
+    }
+
+    if (ctx.value.EMAIL_TRANSPORT === "console") {
+      ctx.issues.push({
+        code: "custom",
+        input: ctx.value,
+        path: ["EMAIL_TRANSPORT"],
+        message: "Production EMAIL_TRANSPORT must not be set to console",
       });
     }
 

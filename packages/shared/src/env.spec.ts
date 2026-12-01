@@ -127,6 +127,26 @@ describe("parseServerEnv", () => {
     ).toThrow(/BETTER_AUTH_SECRET/);
   });
 
+  it("allows EMAIL_TRANSPORT=console in development and rejects it in production", () => {
+    const devEnv = parseServerEnv(
+      { ...validServerEnv, EMAIL_TRANSPORT: "console" },
+      { skip: false },
+    );
+    expect(devEnv.EMAIL_TRANSPORT).toBe("console");
+
+    expect(() =>
+      parseServerEnv(
+        {
+          ...validServerEnv,
+          NODE_ENV: "production",
+          BETTER_AUTH_SECRET: "prod-better-auth-secret-32-chars-minimum-value!",
+          EMAIL_TRANSPORT: "console",
+        },
+        { skip: false },
+      ),
+    ).toThrow(/EMAIL_TRANSPORT/);
+  });
+
   it("reads live process.env when skip is true so tests can mutate values", () => {
     const previous = process.env.WHATSAPP_ENABLED;
     try {
