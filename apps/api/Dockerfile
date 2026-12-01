@@ -18,8 +18,8 @@ RUN pnpm install --frozen-lockfile
 # Copy source code
 COPY . .
 
-# Build the application
-RUN pnpm --filter @app/api build
+# Build the application (generate Prisma client first, then bundle @app/api + @app/shared)
+RUN pnpm --filter @app/api db:generate && pnpm --filter @app/api build
 
 # Production stage
 FROM node:24-alpine AS runner
@@ -31,16 +31,27 @@ ENV PORT=4000
 
 RUN corepack enable && corepack prepare pnpm@11.17.0 --activate
 
-# Copy built application and required files
-COPY --from=builder /app/apps/api/dist ./dist
-COPY --from=builder /app/apps/api/package.json ./package.json
-# Prisma CLI and schema for migrate task
-COPY --from=builder /app/apps/api/prisma ./prisma
+# Workspace manifests needed to resolve @app/shared workspace link and catalog deps
+COPY --from=builder /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml /app/.npmrc ./
+COPY --from=builder /app/apps/api/package.json ./apps/api/
+COPY --from=builder /app/packages/shared/package.json ./packages/shared/
+COPY --from=builder /app/packages/shared/src ./packages/shared/src
+COPY --from=builder /app/packages/config/package.json ./packages/config/
 
-# Install production dependencies only
-RUN pnpm install --prod --frozen-lockfile
+# Built app, Prisma schema/migrations, and config
+COPY --from=builder /app/apps/api/dist ./apps/api/dist
+COPY --from=builder /app/apps/api/prisma ./apps/api/prisma
+COPY --from=builder /app/apps/api/prisma.config.ts ./apps/api/prisma.config.ts
 
-EXPOSE 3000
+# Install production dependencies + Prisma CLI for migrate deploy, then generate client
+RUN pnpm install --prod --frozen-lockfile --filter @app/api... \
+  && npm install -g prisma@^7.9.1 \
+  && cd /app/apps/api \
+  && SKIP_ENV_VALIDATION=true DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres prisma generate
+
+WORKDIR /app/apps/api
+
+EXPOSE 4000
 
 # Default command for backend. Overridden for worker/migrate tasks.
 # tsdown emits ESM with a .mjs extension.
