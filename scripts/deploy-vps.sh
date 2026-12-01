@@ -39,9 +39,9 @@ for i in $(seq 1 60); do
   sleep 3
 done
 
-echo "→ Running migrations / schema push"
+echo "→ Running database migrations"
 docker compose -f docker-compose.prod.yml --env-file .env.production exec -T api \
-  sh -c 'pnpm db:push || npx prisma db push --schema=./prisma/schema.prisma || true'
+  prisma migrate deploy
 
 echo "Done."
 echo "App:  https://${APP_DOMAIN}"
