@@ -1,10 +1,20 @@
 "use client";
 
-import { LogOut, Menu, Search } from "lucide-react";
+import { LogOut, Menu, Search, Shield } from "lucide-react";
 import { useTranslations } from "next-intl";
-import React from "react";
+import React, { useState } from "react";
 
+import { SettingsSecurityTab } from "@/components/settings/settings-security-tab";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogHeader,
+  DialogPopup,
+  DialogPortal,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,6 +46,7 @@ export function Header({
 }: HeaderProps): React.ReactElement {
   const { user, logout } = useAuth();
   const { currentRole } = useTenant();
+  const [securityOpen, setSecurityOpen] = useState(false);
   const tCommon = useTranslations("common");
   const tNav = useTranslations("nav");
   const tAuth = useTranslations("auth");
@@ -168,6 +179,13 @@ export function Header({
             </DropdownMenuLabel>
             <DropdownMenuSeparator className="bg-border" />
             <DropdownMenuItem
+              onClick={() => setSecurityOpen(true)}
+              className="flex cursor-pointer items-center gap-2 text-xs text-foreground"
+            >
+              <Shield className="size-3.5" aria-hidden="true" />
+              <span>{tAuth("accountSecurity")}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
               onClick={() => logout()}
               className="flex cursor-pointer items-center gap-2 text-xs text-destructive focus:bg-destructive/10 focus:text-destructive"
             >
@@ -177,6 +195,22 @@ export function Header({
           </DropdownMenuContent>
         </DropdownMenu>
       </Stack>
+
+      <Dialog open={securityOpen} onOpenChange={setSecurityOpen}>
+        <DialogPortal>
+          <DialogBackdrop />
+          <DialogPopup className="w-[min(92vw,48rem)]">
+            <DialogHeader>
+              <DialogTitle>
+                <Shield className="size-4 text-primary" aria-hidden="true" />
+                <span>{tAuth("accountSecurity")}</span>
+              </DialogTitle>
+              <DialogClose aria-label={tCommon("close")} />
+            </DialogHeader>
+            <SettingsSecurityTab twoFactorEnabledOverride={Boolean(user?.twoFactorEnabled)} />
+          </DialogPopup>
+        </DialogPortal>
+      </Dialog>
     </header>
   );
 }

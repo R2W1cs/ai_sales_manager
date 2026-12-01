@@ -17,7 +17,7 @@ import type { ProvisionBusinessResponse, ReissueOwnerInvitationResponse } from "
 import { AuthThrottlerGuard } from "../auth";
 import type { TenantRequest } from "../platform/security/tenant.guard";
 import { PlatformAdminGuard } from "./platform-admin.guard";
-import { PlatformAdminService } from "./platform-admin.service";
+import { PlatformAdminService, type ResetMemberMfaResponse } from "./platform-admin.service";
 import { PlatformProvisioningService } from "./platform-provisioning.service";
 
 function requireIdempotencyKey(idempotencyKey?: string): string {
@@ -84,6 +84,26 @@ export class PlatformAdminController {
     return this.platformProvisioningService.reissueOwnerInvitation(
       id,
       { id: req.user?.id || req.user?.sub || "", name: req.user?.name },
+      body,
+      validKey,
+    );
+  }
+
+  @Post("businesses/:id/members/:userId/mfa/reset")
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(AuthThrottlerGuard)
+  resetMemberMfa(
+    @Param("id") id: string,
+    @Param("userId") userId: string,
+    @Body() body: unknown,
+    @Req() req: TenantRequest,
+    @Headers("idempotency-key") idempotencyKey?: string,
+  ): Promise<ResetMemberMfaResponse> {
+    const validKey = requireIdempotencyKey(idempotencyKey);
+    return this.platformAdminService.resetMemberMfa(
+      id,
+      userId,
+      req.user?.id || req.user?.sub || "",
       body,
       validKey,
     );

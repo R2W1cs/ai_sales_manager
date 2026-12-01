@@ -166,9 +166,16 @@ export function useRealtimeInbox({
       return undefined;
     }
 
-    const socketUrl = process.env.NEXT_PUBLIC_API_URL || window.location.origin;
+    // In production, connect to same-origin (or explicit NEXT_PUBLIC_SOCKET_URL) so host-only
+    // Better Auth cookies are included on the Socket.IO upgrade; direct NEXT_PUBLIC_API_URL in dev.
+    const socketUrl =
+      process.env.NEXT_PUBLIC_SOCKET_URL ||
+      (process.env.NODE_ENV === "production"
+        ? window.location.origin
+        : process.env.NEXT_PUBLIC_API_URL || window.location.origin);
     const socket = io(socketUrl, {
       path: "/socket.io",
+      withCredentials: true,
       auth: { businessId },
       autoConnect: true,
       reconnection: true,

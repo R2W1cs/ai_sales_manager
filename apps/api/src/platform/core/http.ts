@@ -1,5 +1,7 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
 
+import { shouldTrustProxy } from "../../bootstrap";
+
 /**
  * Shared HTTP primitives for the Fastify adapter.
  *
@@ -40,6 +42,9 @@ export function isSecureRequest(request: {
   if (request.protocol === "https") {
     return true;
   }
+  if (!shouldTrustProxy()) {
+    return false;
+  }
   const forwarded = request.headers?.["x-forwarded-proto"];
   const value = Array.isArray(forwarded) ? forwarded[0] : forwarded;
   return typeof value === "string" && value.split(",")[0]?.trim() === "https";
@@ -59,8 +64,13 @@ export function clientIp(request: {
   if (typeof request.ip === "string" && request.ip.length > 0) {
     return request.ip;
   }
-  const forwarded = request.headers?.["x-forwarded-for"];
-  const value = Array.isArray(forwarded) ? forwarded[0] : forwarded;
-  const first = typeof value === "string" ? value.split(",")[0]?.trim() : undefined;
-  return first || request.socket?.remoteAddress || "127.0.0.1";
+  if (shouldTrustProxy()) {
+    const forwarded = request.headers?.["x-forwarded-for"];
+    const value = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+    const first = typeof value === "string" ? value.split(",")[0]?.trim() : undefined;
+    if (first) {
+      return first;
+    }
+  }
+  return request.socket?.remoteAddress || "127.0.0.1";
 }

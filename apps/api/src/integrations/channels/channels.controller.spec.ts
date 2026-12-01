@@ -1,8 +1,16 @@
-import { ConflictException, ForbiddenException, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from "@nestjs/common";
+import { GUARDS_METADATA } from "@nestjs/common/constants";
 import type { PrismaClient } from "@prisma/client";
 
+import { PermissionsGuard } from "../../platform/security/permissions.guard";
+import { TenantGuard } from "../../platform/security/tenant.guard";
 import { MetaOAuthService } from "../meta/meta-oauth.service";
-import { ChannelsController } from "./channels.controller";
+import { ChannelsController, resolveSafeReturnUrl } from "./channels.controller";
 import { ChannelsService, type ChannelAccountSummary } from "./channels.service";
 
 interface DbChannelAccount {
@@ -269,9 +277,10 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
   describe("2. Connect Channel via OAuth & Direct Connect", () => {
     it("Connect Channel: Meta OAuth exchange saves encrypted channel account.", async () => {
       // 1. Generate OAuth URL
+      const mockUser = { id: "user-123", sub: "user-123" };
       const oauthRes = await controller.getOAuthUrl(
         mockBusinessId,
-        { headers: {} } as unknown as Parameters<typeof controller.getOAuthUrl>[1],
+        mockUser,
         "http://localhost:3000/integrations/callback",
       );
 
@@ -281,18 +290,15 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       expect(oauthRes.state).toBeDefined();
 
       // 2. Handle OAuth callback with code
-      const callbackResult = (await controller.handleCallback(
-        {
-          code: "test_auth_code_xyz",
-          state: oauthRes.state,
-          channel: "instagram",
-          externalAccountId: "ig_account_998877",
-          displayName: "My Instagram Store",
-          pageId: "fb_page_1234",
-          igUserId: "ig_user_5678",
-        },
-        { headers: {} } as unknown as Parameters<typeof controller.handleCallback>[1],
-      )) as ChannelAccountSummary;
+      const callbackResult = (await controller.handleCallback(mockBusinessId, mockUser, {
+        code: "test_auth_code_xyz",
+        state: oauthRes.state,
+        channel: "instagram",
+        externalAccountId: "ig_account_998877",
+        displayName: "My Instagram Store",
+        pageId: "fb_page_1234",
+        igUserId: "ig_user_5678",
+      })) as ChannelAccountSummary;
 
       expect(callbackResult).toBeDefined();
       expect(callbackResult.channel).toBe("instagram");
@@ -327,7 +333,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
     it("Prevents duplicate active connections with 409 conflict", async () => {
       await controller.createChannelAccount(
         mockBusinessId,
-        { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+        { id: "u1", sub: "u1" },
         {
           channel: "messenger",
           externalAccountId: "page_12345",
@@ -339,7 +345,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       await expect(
         controller.createChannelAccount(
           mockBusinessId,
-          { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+          { id: "u1", sub: "u1" },
           {
             channel: "messenger",
             externalAccountId: "page_12345",
@@ -354,7 +360,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       // Create channel
       const chan = await controller.createChannelAccount(
         mockBusinessId,
-        { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+        { id: "u1", sub: "u1" },
         {
           channel: "messenger",
           externalAccountId: "page_reconnect_123",
@@ -369,7 +375,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       // Reconnect channel with same channel + externalAccountId
       const reconnected = await controller.createChannelAccount(
         mockBusinessId,
-        { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+        { id: "u1", sub: "u1" },
         {
           channel: "messenger",
           externalAccountId: "page_reconnect_123",
@@ -391,7 +397,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       // 1. Connect first channel (quota: 1 / 1 -> succeeds)
       await controller.createChannelAccount(
         mockBusinessId,
-        { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+        { id: "u1", sub: "u1" },
         {
           channel: "instagram",
           externalAccountId: "ig_channel_1",
@@ -403,7 +409,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       try {
         await controller.createChannelAccount(
           mockBusinessId,
-          { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+          { id: "u1", sub: "u1" },
           {
             channel: "messenger",
             externalAccountId: "fb_page_channel_2",
@@ -443,7 +449,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       for (let i = 1; i <= 5; i++) {
         await controller.createChannelAccount(
           mockBusinessId,
-          { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+          { id: "u1", sub: "u1" },
           {
             channel: "instagram",
             externalAccountId: `ig_account_${i.toString()}`,
@@ -459,7 +465,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       await expect(
         controller.createChannelAccount(
           mockBusinessId,
-          { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+          { id: "u1", sub: "u1" },
           {
             channel: "messenger",
             externalAccountId: "fb_channel_6",
@@ -476,7 +482,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       try {
         await controller.createChannelAccount(
           mockBusinessId,
-          { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+          { id: "u1", sub: "u1" },
           {
             channel: "whatsapp",
             externalAccountId: "waba_phone_123456",
@@ -503,7 +509,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
 
       const connected = await controller.createChannelAccount(
         mockBusinessId,
-        { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+        { id: "u1", sub: "u1" },
         {
           channel: "whatsapp",
           externalAccountId: "waba_phone_enabled_123",
@@ -532,7 +538,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       // 1. Create active channel account
       const chan = await controller.createChannelAccount(
         mockBusinessId,
-        { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+        { id: "u1", sub: "u1" },
         {
           channel: "instagram",
           externalAccountId: "ig_disconnect_test",
@@ -562,7 +568,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
     it("DELETE /api/v1/integrations/channel-accounts/:id also invalidates credentials", async () => {
       const chan = await controller.createChannelAccount(
         mockBusinessId,
-        { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+        { id: "u1", sub: "u1" },
         {
           channel: "messenger",
           externalAccountId: "page_delete_test",
@@ -584,7 +590,7 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       // 1. Healthy active channel (non-expired token)
       const activeChan = await controller.createChannelAccount(
         mockBusinessId,
-        { headers: {} } as unknown as Parameters<typeof controller.createChannelAccount>[1],
+        { id: "u1", sub: "u1" },
         {
           channel: "instagram",
           externalAccountId: "ig_healthy_123",
@@ -681,6 +687,101 @@ describe("Meta OAuth & Channel accounts management (WhatsApp / Instagram / Messe
       await expect(
         controller.getChannelHealth(mockBusinessId, "non-existent-channel-id"),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe("7. OAuth Callback Security Hardening", () => {
+    it("Guards POST .../meta/callback with TenantGuard, PermissionsGuard, and integrations.manage", () => {
+      /* oxlint-disable typescript/unbound-method */
+      const guards = Reflect.getMetadata(
+        GUARDS_METADATA,
+        ChannelsController.prototype.handleCallback,
+      );
+      const perms = Reflect.getMetadata("permissions", ChannelsController.prototype.handleCallback);
+      /* oxlint-enable typescript/unbound-method */
+
+      expect(guards).toEqual([TenantGuard, PermissionsGuard]);
+      expect(perms).toEqual(["integrations.manage"]);
+    });
+
+    it("Rejects OAuth callback when state is missing or invalid", async () => {
+      await expect(
+        controller.handleCallback(
+          mockBusinessId,
+          { id: "user-1", sub: "user-1" },
+          { code: "code-1", businessId: mockBusinessId },
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        controller.handleCallback(
+          mockBusinessId,
+          { id: "user-1", sub: "user-1" },
+          { code: "code-1", state: "non-existent-state" },
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("Rejects OAuth callback when state belongs to another business", async () => {
+      const otherOauth = await controller.getOAuthUrl("other-business-id", {
+        id: "user-1",
+        sub: "user-1",
+      });
+
+      await expect(
+        controller.handleCallback(
+          mockBusinessId,
+          { id: "user-1", sub: "user-1" },
+          { code: "code-1", state: otherOauth.state },
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it("Blocks cross-origin open redirects in resolveSafeReturnUrl", () => {
+      const publicAppUrl = "https://app.aisales.tn";
+      expect(resolveSafeReturnUrl("https://evil.attacker.com/phish", publicAppUrl)).toBe(
+        "https://app.aisales.tn/integrations",
+      );
+      expect(resolveSafeReturnUrl("//evil.attacker.com/phish", publicAppUrl)).toBe(
+        "https://app.aisales.tn/integrations",
+      );
+      expect(resolveSafeReturnUrl("javascript:alert(1)", publicAppUrl)).toBe(
+        "https://app.aisales.tn/integrations",
+      );
+      expect(resolveSafeReturnUrl("/onboarding?step=2", publicAppUrl)).toBe(
+        "https://app.aisales.tn/onboarding?step=2",
+      );
+      expect(resolveSafeReturnUrl("https://app.aisales.tn/settings#channels", publicAppUrl)).toBe(
+        "https://app.aisales.tn/settings#channels",
+      );
+    });
+
+    it("Uses atomic Redis GETDEL in consumeOAuthState and generates server-side UUIDv4 state", async () => {
+      const getdel = jest.fn().mockResolvedValue(
+        JSON.stringify({
+          businessId: mockBusinessId,
+          userId: "user-1",
+          createdAt: Date.now(),
+        }),
+      );
+      const get = jest.fn();
+      const del = jest.fn();
+      const redisMock = { set: jest.fn(), getdel, get, del };
+      const oauthService = new MetaOAuthService(redisMock as unknown as any);
+
+      const generated = await oauthService.getAuthorizationUrl({
+        businessId: mockBusinessId,
+        userId: "user-1",
+      });
+      expect(generated.state).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+      );
+
+      const payload = await oauthService.consumeOAuthState(generated.state);
+      expect(getdel).toHaveBeenCalledWith(`oauth:meta:${generated.state}`);
+      expect(get).not.toHaveBeenCalled();
+      expect(del).not.toHaveBeenCalled();
+      expect(payload?.businessId).toBe(mockBusinessId);
     });
   });
 });
