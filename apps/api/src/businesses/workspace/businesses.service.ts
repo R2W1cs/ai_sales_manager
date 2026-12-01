@@ -136,8 +136,8 @@ export class BusinessesService {
       await tx.aiSettings.create({
         data: {
           business_id: business.id,
-          model_primary: "gemini-3.5-flash",
-          model_fallback: "gpt-5.6-terra",
+          model_primary: "meta/muse-spark-1.3",
+          model_fallback: "none",
           max_tokens: 400,
           temperature: 0.4,
           rag_top_k: 5,

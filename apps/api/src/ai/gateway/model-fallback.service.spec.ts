@@ -8,13 +8,13 @@ import {
 const generation = (text: string, model: string): AiGenerationResult => ({
   text,
   model,
-  provider: model.startsWith("gemini") ? "google" : "openai",
+  provider: model.includes("muse") ? "meta" : model.startsWith("gemini") ? "google" : "openai",
   tokensInput: 10,
   tokensOutput: 5,
   estimatedCostUsd: 0.001,
 });
 
-describe("LLM fallback routing & graceful degradation handler (T-AI-05)", () => {
+describe("LLM single-retry & graceful degradation handler (T-AI-05, ADR-028)", () => {
   let generateText: jest.MockedFunction<AiGatewayService["generateText"]>;
   let service: ModelFallbackService;
 
@@ -26,7 +26,7 @@ describe("LLM fallback routing & graceful degradation handler (T-AI-05)", () => 
   it.each([
     ["5xx", Object.assign(new Error("provider failed"), { statusCode: 503 })],
     ["rate limit", Object.assign(new Error("rate limited"), { statusCode: 429 })],
-  ])("Failover: switches to the backup model on %s", async (_case, error) => {
+  ])("Transient Retry: retries the pinned model once on %s", async (_case, error) => {
     generateText
       .mockRejectedValueOnce(error)
       .mockResolvedValueOnce(generation("safe grounded response", MODEL_FALLBACK_CHAIN[1]));
@@ -42,25 +42,25 @@ describe("LLM fallback routing & graceful degradation handler (T-AI-05)", () => 
       text: "safe grounded response",
       generation: generation("safe grounded response", MODEL_FALLBACK_CHAIN[1]),
       model: MODEL_FALLBACK_CHAIN[1],
-      fallbackUsed: true,
+      fallbackUsed: false,
       modelsAttempted: [MODEL_FALLBACK_CHAIN[0], MODEL_FALLBACK_CHAIN[1]],
       handoff: null,
     });
   });
 
-  it("falls through to the next model when an attempt times out", async () => {
+  it("retries once when the first attempt times out", async () => {
     jest.useFakeTimers();
     generateText
       .mockImplementationOnce(() => new Promise(() => undefined))
-      .mockResolvedValueOnce(generation("backup response", MODEL_FALLBACK_CHAIN[1]));
+      .mockResolvedValueOnce(generation("retry response", MODEL_FALLBACK_CHAIN[1]));
 
     const resultPromise = service.generate({ prompt: "customer question", timeoutMs: 100 });
     await jest.advanceTimersByTimeAsync(100);
 
     await expect(resultPromise).resolves.toMatchObject({
-      text: "backup response",
+      text: "retry response",
       model: MODEL_FALLBACK_CHAIN[1],
-      fallbackUsed: true,
+      fallbackUsed: false,
       handoff: null,
     });
     expect(generateText.mock.calls[0]?.[0].abortSignal?.aborted).toBe(true);
@@ -72,7 +72,7 @@ describe("LLM fallback routing & graceful degradation handler (T-AI-05)", () => 
     generateText.mockImplementation(() => new Promise(() => undefined));
 
     const resultPromise = service.generate({ prompt: "customer question", timeoutMs: 100 });
-    await jest.advanceTimersByTimeAsync(300);
+    await jest.advanceTimersByTimeAsync(200);
 
     await expect(resultPromise).resolves.toMatchObject({
       text: null,
@@ -85,14 +85,13 @@ describe("LLM fallback routing & graceful degradation handler (T-AI-05)", () => 
     jest.useRealTimers();
   });
 
-  it("Total Outage: triggers a sanitized MODEL_OUTAGE handoff when every model fails", async () => {
+  it("Total Outage: triggers a sanitized MODEL_OUTAGE handoff when retry also fails", async () => {
     generateText
       .mockRejectedValueOnce(new Error("secret primary provider error"))
       .mockResolvedValueOnce({
         ...generation("partial output that must not be sent", MODEL_FALLBACK_CHAIN[1]),
         text: "",
-      })
-      .mockRejectedValueOnce(new Error("secret final provider error"));
+      });
 
     const result = await service.generate({ prompt: "customer question" });
 

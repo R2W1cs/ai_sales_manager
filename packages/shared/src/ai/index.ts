@@ -11,33 +11,23 @@ import { SalesStrategySchema } from "../jsonb";
 export { CANONICAL_INTENTS, CanonicalIntentSchema, type CanonicalIntent };
 
 /**
- * 11 §9.0 / §9.3 Allowed Model IDs for Response Generator / AI settings
+ * 11 §9.0 / §9.3 Allowed Model IDs for Response Generator / AI settings (ADR-028)
  */
-export const ALLOWED_PRIMARY_MODELS = [
-  "gemini-3.5-flash",
-  "gpt-5.6-terra",
-  "claude-sonnet-5",
-] as const;
+export const ALLOWED_PRIMARY_MODELS = ["meta/muse-spark-1.3"] as const;
 
 export const AllowedPrimaryModelSchema = z.enum(ALLOWED_PRIMARY_MODELS);
 export type AllowedPrimaryModel = z.infer<typeof AllowedPrimaryModelSchema>;
 
-export const ALLOWED_FALLBACK_MODELS = [
-  "gpt-5.6-terra",
-  "claude-sonnet-5",
-  "gemini-3.5-flash",
-] as const;
+export const ALLOWED_FALLBACK_MODELS = ["none"] as const;
 
 export const AllowedFallbackModelSchema = z.enum(ALLOWED_FALLBACK_MODELS);
 export type AllowedFallbackModel = z.infer<typeof AllowedFallbackModelSchema>;
 
 /**
- * All valid pinned LLM model IDs across stages (11 §9.0)
+ * All valid pinned LLM model IDs across stages (11 §9.0, ADR-028)
  */
 export const PINNED_MODEL_IDS = [
-  "gemini-3.5-flash",
-  "gpt-5.6-terra",
-  "claude-sonnet-5",
+  "meta/muse-spark-1.3",
   "gpt-5.6-luna",
   "text-embedding-3-small",
 ] as const;
