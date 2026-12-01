@@ -121,6 +121,7 @@ test.describe("Web Authentication Flow (Better Auth 1.7.27)", () => {
         DELETE FROM invitations WHERE "organizationId" = '${bizId}';
         DELETE FROM members WHERE "organizationId" = '${bizId}';
         DELETE FROM business_members WHERE business_id = '${bizId}';
+        DELETE FROM audit_logs WHERE business_id = '${bizId}';
         DELETE FROM businesses WHERE id = '${bizId}';
         DELETE FROM organizations WHERE id = '${bizId}';
         DELETE FROM plans WHERE id = '${planId}';
@@ -196,6 +197,15 @@ test.describe("Web Authentication Flow (Better Auth 1.7.27)", () => {
     );
     await expect(page.getByText("E-mail vérifié")).toBeVisible();
 
+    // Replaying the same verification token link must reject reuse instead of showing verification success or resend form
+    await page.goto(
+      `/verify-email?token=${encodeURIComponent(verifyJwt)}&redirect=${encodeURIComponent(`/invite?token=${repInviteId}`)}`,
+    );
+    await expect(page.getByText("E-mail déjà vérifié")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Renvoyer l'e-mail de vérification" }),
+    ).toHaveCount(0);
+
     // Login -> preserves /invite continuation -> accept invite -> /inbox (employee needs no MFA)
     await page.getByRole("button", { name: "Se connecter" }).click();
     await page.waitForURL(/.*\/login.*/, { timeout: 10000 });
@@ -206,6 +216,15 @@ test.describe("Web Authentication Flow (Better Auth 1.7.27)", () => {
     await page.waitForURL(new RegExp(`/invite\\?token=${repInviteId}`), { timeout: 10000 });
     await page.getByRole("button", { name: "Accepter l'invitation" }).click();
     await page.waitForURL(/.*\/inbox.*/, { timeout: 15000 });
+
+    // Authenticated verified user opening /verify-email?email=... sees the already-verified guard without resend form
+    await page.goto(`/verify-email?email=${encodeURIComponent(repEmail)}`);
+    await expect(page.getByText("E-mail déjà vérifié")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Renvoyer l'e-mail de vérification" }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Continuer" }).click();
+    await page.waitForURL(/.*\/inbox.*/, { timeout: 10000 });
 
     const cookiesAfterLogin = await context.cookies();
     const sessionCookie = cookiesAfterLogin.find((c) => c.name.includes("session_token"));

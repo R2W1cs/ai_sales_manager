@@ -1,6 +1,10 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { Injectable, NotFoundException, Optional } from "@nestjs/common";
+import type { PrismaClient } from "@prisma/client";
+
+import type { PlatformOnboardingSummaryDto, PlatformPendingInvitationDto } from "@app/shared";
 
 import { prisma } from "../lib/prisma";
+import { toPendingInvitationDto } from "./platform-provisioning.service";
 import { fillDailySeries, toCountMap } from "./platform-series";
 
 export interface PlatformBusinessRow {
@@ -14,6 +18,7 @@ export interface PlatformBusinessRow {
   planName: string | null;
   memberCount: number;
   ownerEmail: string | null;
+  pendingOwnerEmail: string | null;
   conversationCount: number;
   messageCountToday: number;
   lastActivityAt: string | null;
@@ -76,7 +81,9 @@ export interface PlatformBusinessDetail {
     conversations: number;
     orders: number;
   };
+  onboarding: PlatformOnboardingSummaryDto | null;
   members: { name: string; email: string; role: string }[];
+  pendingInvitations: PlatformPendingInvitationDto[];
   channels: { channel: string; displayName: string | null; status: string }[];
   recentConversations: {
     id: string;
@@ -90,9 +97,16 @@ export interface PlatformBusinessDetail {
 
 @Injectable()
 export class PlatformAdminService {
+  private readonly prisma: PrismaClient;
+
+  constructor(@Optional() prismaClient?: PrismaClient) {
+    this.prisma = prismaClient ?? prisma;
+  }
+
   async overview(): Promise<PlatformOverview> {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
+    const now = new Date();
     const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const since14d = new Date(startOfDay);
     since14d.setDate(since14d.getDate() - 13);
@@ -111,8 +125,9 @@ export class PlatformAdminService {
       recentMessages,
       recentAiTurns,
       feedRows,
+      pendingOwnerInvites,
     ] = await Promise.all([
-      prisma.business.findMany({
+      this.prisma.business.findMany({
         where: { deleted_at: null },
         orderBy: { created_at: "desc" },
         include: {
@@ -123,48 +138,61 @@ export class PlatformAdminService {
           },
         },
       }),
-      prisma.conversation.groupBy({
+      this.prisma.conversation.groupBy({
         by: ["business_id"],
         where: { is_test: false },
         _count: { _all: true },
         _max: { last_message_at: true },
       }),
-      prisma.message.groupBy({
+      this.prisma.message.groupBy({
         by: ["business_id"],
         where: { created_at: { gte: startOfDay } },
         _count: { _all: true },
       }),
-      prisma.channelAccount.groupBy({
+      this.prisma.channelAccount.groupBy({
         by: ["business_id", "channel"],
         where: { status: "active" },
         _count: { _all: true },
       }),
-      prisma.aiUsage.aggregate({
+      this.prisma.aiUsage.aggregate({
         where: { created_at: { gte: since30d } },
         _sum: { estimated_cost_usd: true },
         _count: { _all: true },
       }),
-      prisma.conversation.count({
+      this.prisma.conversation.count({
         where: { is_test: false, last_message_at: { gte: activeSince } },
       }),
-      prisma.conversation.count({
+      this.prisma.conversation.count({
         where: { is_test: false, status: "HUMAN_REQUIRED" },
       }),
-      prisma.conversation.count({
+      this.prisma.conversation.count({
         where: { is_test: false, lead_temperature: "hot" },
       }),
-      prisma.order.count({
+      this.prisma.order.count({
         where: { is_test: false, status: "PENDING_CONFIRMATION" },
       }),
-      countByLocalDay("messages", since14d),
-      countByLocalDay("ai_usage", since14d),
-      prisma.conversation.findMany({
+      countByLocalDay(this.prisma, "messages", since14d),
+      countByLocalDay(this.prisma, "ai_usage", since14d),
+      this.prisma.conversation.findMany({
         where: { is_test: false, last_message_at: { not: null } },
         orderBy: { last_message_at: "desc" },
         take: 8,
         include: {
           customer: { select: { name: true } },
           business: { select: { id: true, name: true } },
+        },
+      }),
+      this.prisma.invitation.findMany({
+        where: {
+          status: "pending",
+          role: "owner",
+          expiresAt: { gt: now },
+        },
+        orderBy: { createdAt: "desc" },
+        select: {
+          business_id: true,
+          organizationId: true,
+          email: true,
         },
       }),
     ]);
@@ -182,6 +210,14 @@ export class PlatformAdminService {
       channelsByBusiness.set(row.business_id, list);
     }
 
+    const pendingOwnerByBusiness = new Map<string, string>();
+    for (const inv of pendingOwnerInvites) {
+      const bizId = inv.business_id || inv.organizationId;
+      if (!pendingOwnerByBusiness.has(bizId)) {
+        pendingOwnerByBusiness.set(bizId, inv.email);
+      }
+    }
+
     const rows: PlatformBusinessRow[] = businesses.map((business) => {
       const conversation = conversationsByBusiness.get(business.id);
       const owner = business.members.find((member) => member.role.name === "owner");
@@ -196,6 +232,7 @@ export class PlatformAdminService {
         planName: business.subscription?.plan.name ?? null,
         memberCount: business.members.length,
         ownerEmail: owner?.user.email ?? business.members[0]?.user.email ?? null,
+        pendingOwnerEmail: pendingOwnerByBusiness.get(business.id) ?? null,
         conversationCount: conversation?._count._all ?? 0,
         messageCountToday: messagesByBusiness.get(business.id) ?? 0,
         lastActivityAt: conversation?._max.last_message_at?.toISOString() ?? null,
@@ -206,11 +243,14 @@ export class PlatformAdminService {
     rows.sort((left, right) => {
       const leftTime = left.lastActivityAt ? Date.parse(left.lastActivityAt) : 0;
       const rightTime = right.lastActivityAt ? Date.parse(right.lastActivityAt) : 0;
-      return rightTime - leftTime;
+      if (rightTime !== leftTime) {
+        return rightTime - leftTime;
+      }
+      return Date.parse(right.createdAt) - Date.parse(left.createdAt);
     });
 
     return {
-      generatedAt: new Date().toISOString(),
+      generatedAt: now.toISOString(),
       totals: {
         businesses: businesses.length,
         conversations: conversationGroups.reduce((sum, row) => sum + row._count._all, 0),
@@ -241,10 +281,11 @@ export class PlatformAdminService {
   }
 
   async business(businessId: string): Promise<PlatformBusinessDetail> {
-    const business = await prisma.business.findFirst({
+    const business = await this.prisma.business.findFirst({
       where: { id: businessId, deleted_at: null },
       include: {
         subscription: { include: { plan: true } },
+        onboarding: true,
         members: {
           where: { removed_at: null },
           include: { user: true, role: true },
@@ -260,16 +301,32 @@ export class PlatformAdminService {
       });
     }
 
-    const [products, customers, conversations, orders, recent] = await Promise.all([
-      prisma.product.count({ where: { business_id: businessId } }),
-      prisma.customer.count({ where: { business_id: businessId, is_test: false } }),
-      prisma.conversation.count({ where: { business_id: businessId, is_test: false } }),
-      prisma.order.count({ where: { business_id: businessId, is_test: false } }),
-      prisma.conversation.findMany({
+    const now = new Date();
+    const [products, customers, conversations, orders, recent, pendingInvites] = await Promise.all([
+      this.prisma.product.count({ where: { business_id: businessId } }),
+      this.prisma.customer.count({ where: { business_id: businessId, is_test: false } }),
+      this.prisma.conversation.count({ where: { business_id: businessId, is_test: false } }),
+      this.prisma.order.count({ where: { business_id: businessId, is_test: false } }),
+      this.prisma.conversation.findMany({
         where: { business_id: businessId, is_test: false },
         orderBy: { last_message_at: "desc" },
         take: 8,
         include: { customer: { select: { name: true } } },
+      }),
+      this.prisma.invitation.findMany({
+        where: {
+          OR: [{ business_id: businessId }, { organizationId: businessId }],
+          status: "pending",
+          expiresAt: { gt: now },
+        },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          email: true,
+          role: true,
+          expiresAt: true,
+          createdAt: true,
+        },
       }),
     ]);
 
@@ -286,11 +343,24 @@ export class PlatformAdminService {
       planName: business.subscription?.plan.name ?? null,
       subscriptionStatus: business.subscription?.status ?? null,
       counts: { products, customers, conversations, orders },
+      onboarding: business.onboarding
+        ? {
+            businessCreated: business.onboarding.business_created,
+            channelConnected: business.onboarding.channel_connected,
+            productsImported: business.onboarding.products_imported,
+            aiConfigured: business.onboarding.ai_configured,
+            playgroundPassed: business.onboarding.playground_passed,
+            approvalTrialPassed: business.onboarding.approval_trial_passed,
+            handoffAcknowledged: business.onboarding.handoff_acknowledged,
+            aiActivated: business.onboarding.ai_activated,
+          }
+        : null,
       members: business.members.map((member) => ({
         name: member.user.name,
         email: member.user.email,
         role: member.role.name,
       })),
+      pendingInvitations: pendingInvites.map(toPendingInvitationDto),
       channels: business.channel_accounts.map((account) => ({
         channel: account.channel,
         displayName: account.display_name,
@@ -319,10 +389,14 @@ type DayCount = { day: string; count: number };
  * Counts rows per local calendar day. Callers pass a fixed table key, and each
  * key maps to its own query so a request cannot choose the SQL identifier.
  */
-function countByLocalDay(table: keyof typeof SERIES_TABLES, since: Date): Promise<DayCount[]> {
+function countByLocalDay(
+  db: PrismaClient,
+  table: keyof typeof SERIES_TABLES,
+  since: Date,
+): Promise<DayCount[]> {
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (table === "ai_usage") {
-    return prisma.$queryRaw<DayCount[]>`
+    return db.$queryRaw<DayCount[]>`
       SELECT to_char(created_at AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') AS day,
              COUNT(*)::int AS count
       FROM ai_usage
@@ -330,7 +404,7 @@ function countByLocalDay(table: keyof typeof SERIES_TABLES, since: Date): Promis
       GROUP BY 1
     `;
   }
-  return prisma.$queryRaw<DayCount[]>`
+  return db.$queryRaw<DayCount[]>`
     SELECT to_char(created_at AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') AS day,
            COUNT(*)::int AS count
     FROM messages

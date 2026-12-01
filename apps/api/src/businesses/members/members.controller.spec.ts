@@ -15,13 +15,22 @@ describe("Members + invitations management (`/businesses/:id/members`, `/invitat
       count: jest.Mock;
       create: jest.Mock;
       update: jest.Mock;
+      upsert: jest.Mock;
+    };
+    business: {
+      findFirst: jest.Mock;
+    };
+    user: {
+      findUnique: jest.Mock;
     };
     invitation: {
       findFirst: jest.Mock;
+      findUnique: jest.Mock;
       findMany: jest.Mock;
       count: jest.Mock;
       create: jest.Mock;
       upsert: jest.Mock;
+      update: jest.Mock;
       delete: jest.Mock;
     };
     idempotencyKey: {
@@ -33,6 +42,7 @@ describe("Members + invitations management (`/businesses/:id/members`, `/invitat
     };
     role: {
       findFirst: jest.Mock;
+      create: jest.Mock;
     };
     conversationAssignment: {
       updateMany: jest.Mock;
@@ -42,6 +52,9 @@ describe("Members + invitations management (`/businesses/:id/members`, `/invitat
       create: jest.Mock;
     };
     member: {
+      findUnique: jest.Mock;
+      count: jest.Mock;
+      upsert: jest.Mock;
       updateMany: jest.Mock;
       deleteMany: jest.Mock;
     };
@@ -70,13 +83,22 @@ describe("Members + invitations management (`/businesses/:id/members`, `/invitat
         count: jest.fn(),
         create: jest.fn(),
         update: jest.fn(),
+        upsert: jest.fn().mockResolvedValue({}),
+      },
+      business: {
+        findFirst: jest.fn().mockResolvedValue({ id: businessId, name: "Test Org" }),
+      },
+      user: {
+        findUnique: jest.fn(),
       },
       invitation: {
         findFirst: jest.fn(),
+        findUnique: jest.fn(),
         findMany: jest.fn(),
         count: jest.fn(),
         create: jest.fn(),
         upsert: jest.fn(),
+        update: jest.fn().mockResolvedValue({}),
         delete: jest.fn(),
       },
       idempotencyKey: {
@@ -88,6 +110,7 @@ describe("Members + invitations management (`/businesses/:id/members`, `/invitat
       },
       role: {
         findFirst: jest.fn(),
+        create: jest.fn(),
       },
       conversationAssignment: {
         updateMany: jest.fn(),
@@ -97,6 +120,9 @@ describe("Members + invitations management (`/businesses/:id/members`, `/invitat
         create: jest.fn().mockResolvedValue({ id: businessId, name: "Test Org" }),
       },
       member: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        count: jest.fn().mockResolvedValue(0),
+        upsert: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
@@ -394,5 +420,80 @@ describe("Members + invitations management (`/businesses/:id/members`, `/invitat
     expect(revokeInvitePerm).toEqual(["members.manage"]);
     expect(updateRolePerm).toEqual(["members.manage"]);
     expect(removeMemberPerm).toEqual(["members.manage"]);
+  });
+
+  it("Accepts platform-admin issued owner invitation and grants owner role", async () => {
+    const ownerInvite = {
+      id: "invite-owner-1",
+      business_id: businessId,
+      organizationId: businessId,
+      email: "owner@store.tn",
+      role: "owner",
+      role_id: "role-owner-id",
+      inviterId: "platform-admin-1",
+      status: "pending",
+      accepted_at: null,
+      expiresAt: new Date(Date.now() + 86400000),
+      createdAt: new Date(),
+      role_rel: { name: "owner" },
+    };
+
+    prismaMock.invitation.findUnique.mockResolvedValue(ownerInvite);
+    prismaMock.user.findUnique.mockResolvedValue({ platform_admin: true });
+    prismaMock.subscription.findFirst.mockResolvedValue({
+      business_id: businessId,
+      status: "active",
+      plan: { limits: { seats: 2 } },
+    });
+    prismaMock.role.findFirst.mockResolvedValue({ id: "role-owner-id", name: "owner" });
+
+    const result = await service.acceptInvitationForSession({
+      invitationId: ownerInvite.id,
+      userId: targetUserId,
+      userEmail: "owner@store.tn",
+      emailVerified: true,
+    });
+
+    expect(result).toEqual({ businessId, role: "owner" });
+    expect(prismaMock.member.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ role: "owner" }),
+        update: { role: "owner" },
+      }),
+    );
+  });
+
+  it("Rejects owner invitation when inviter is not a platform admin", async () => {
+    const rogueInvite = {
+      id: "invite-owner-rogue",
+      business_id: businessId,
+      organizationId: businessId,
+      email: "rogue@store.tn",
+      role: "owner",
+      role_id: "role-owner-id",
+      inviterId: "regular-user-1",
+      status: "pending",
+      accepted_at: null,
+      expiresAt: new Date(Date.now() + 86400000),
+      createdAt: new Date(),
+      role_rel: { name: "owner" },
+    };
+
+    prismaMock.invitation.findUnique.mockResolvedValue(rogueInvite);
+    prismaMock.user.findUnique.mockResolvedValue({ platform_admin: false });
+    prismaMock.subscription.findFirst.mockResolvedValue({
+      business_id: businessId,
+      status: "active",
+      plan: { limits: { seats: 2 } },
+    });
+
+    await expect(
+      service.acceptInvitationForSession({
+        invitationId: rogueInvite.id,
+        userId: targetUserId,
+        userEmail: "rogue@store.tn",
+        emailVerified: true,
+      }),
+    ).rejects.toThrow(ForbiddenException);
   });
 });

@@ -685,11 +685,33 @@ export class MembersService {
       }
 
       const roleName = extractRoleName(invitation.role, invitation.role_rel, "employee");
-      const safeRole: MemberRole = roleName === "admin" ? "admin" : "employee";
+      let safeRole: MemberRole = roleName === "admin" ? "admin" : "employee";
+      if (roleName === "owner") {
+        const inviter = invitation.inviterId
+          ? await txClient.user.findUnique({
+              where: { id: invitation.inviterId },
+              select: { platform_admin: true },
+            })
+          : null;
+        if (!inviter?.platform_admin) {
+          throw new ForbiddenException({
+            error: {
+              code: "forbidden",
+              message: "Owner invitations may only be issued by a platform administrator",
+            },
+          });
+        }
+        safeRole = "owner";
+      }
 
-      const roleRecord = await txClient.role.findFirst({
+      let roleRecord = await txClient.role.findFirst({
         where: { name: safeRole, business_id: null },
       });
+      if (!roleRecord && safeRole === "owner") {
+        roleRecord = await txClient.role.create({
+          data: { name: "owner" },
+        });
+      }
 
       const now = new Date();
       await txClient.invitation.update({
@@ -736,6 +758,25 @@ export class MembersService {
             joined_at: now,
           },
         });
+      }
+
+      if (this.auditService) {
+        await this.auditService.record(
+          {
+            business_id: targetBusinessId,
+            actor_user_id: params.userId,
+            action: "member.invite.accept",
+            entity_type: "invitation",
+            entity_id: invitation.id,
+            payload: {
+              after: {
+                role: safeRole,
+                invitationId: invitation.id,
+              },
+            },
+          },
+          txClient,
+        );
       }
 
       if (params.sessionId) {
