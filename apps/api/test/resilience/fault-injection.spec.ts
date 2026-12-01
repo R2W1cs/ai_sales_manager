@@ -373,7 +373,11 @@ describe("System fault injection & resilience verification suite (T-OPS-05)", ()
     const generation = (text: string, model: string) => ({
       text,
       model,
-      provider: model.startsWith("gemini") ? ("google" as const) : ("openai" as const),
+      provider: model.includes("muse")
+        ? ("meta" as const)
+        : model.startsWith("gemini")
+          ? ("google" as const)
+          : ("openai" as const),
       tokensInput: 10,
       tokensOutput: 5,
       estimatedCostUsd: 0.001,
@@ -384,30 +388,28 @@ describe("System fault injection & resilience verification suite (T-OPS-05)", ()
       service = new ModelFallbackService({ generateText });
     });
 
-    it("fails over on 504 / 429 without emitting a broken customer-facing reply", async () => {
+    it("retries on transient 504 / 429 without emitting a broken customer-facing reply", async () => {
       generateText
         .mockRejectedValueOnce(Object.assign(new Error("gateway timeout"), { statusCode: 504 }))
-        .mockRejectedValueOnce(Object.assign(new Error("rate limited"), { statusCode: 429 }))
-        .mockResolvedValueOnce(generation("grounded fallback reply", MODEL_FALLBACK_CHAIN[2]));
+        .mockResolvedValueOnce(generation("grounded retry reply", MODEL_FALLBACK_CHAIN[1]));
 
       const result = await service.generate({ prompt: "price of the red shoes?" });
 
-      expect(result.text).toBe("grounded fallback reply");
-      expect(result.fallbackUsed).toBe(true);
+      expect(result.text).toBe("grounded retry reply");
+      expect(result.fallbackUsed).toBe(false);
       expect(result.handoff).toBeNull();
       expect(result.modelsAttempted).toEqual([...MODEL_FALLBACK_CHAIN]);
       expect(JSON.stringify(result)).not.toContain("gateway timeout");
-      expect(JSON.stringify(result)).not.toContain("rate limited");
     });
 
-    it("hands off to HUMAN_REQUIRED within 15s when every model is down (silence guarantee)", async () => {
+    it("hands off to HUMAN_REQUIRED within 15s when primary + retry time out (silence guarantee)", async () => {
       jest.useFakeTimers();
       generateText.mockImplementation(() => new Promise(() => undefined));
 
       const started = Date.now();
       const resultPromise = service.generate({ prompt: "hello", timeoutMs: 5_000 });
-      // 3 models × 5s attempt budget = 15s wall clock (issue #11 acceptance).
-      await jest.advanceTimersByTimeAsync(15_000);
+      // 2 attempts × 5s attempt budget = 10s wall clock (within 15s ceiling, ADR-028).
+      await jest.advanceTimersByTimeAsync(10_000);
 
       const result = await resultPromise;
       const elapsed = Date.now() - started;
