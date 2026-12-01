@@ -108,14 +108,14 @@ flowchart LR
 
 External from **backend** only: Instagram + Messenger (MVP), WhatsApp Cloud API (Phase 2 stub), LLM APIs. Secrets Manager holds tokens and keys. CloudWatch for API errors, worker failures, AI latency, Meta failures.
 
-| Service               | Responsibility                                                                                                        |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| **frontend**          | Next.js operator UI. No business logic, no direct database, no Meta calls.                                            |
-| **backend**           | HTTP, webhooks, Socket.IO gateway. Persists inbound, returns `200`, enqueues work.                                    |
-| **worker**            | Same NestJS image as backend, different command. BullMQ: AI turns, outbound send, embeddings, rollups, notifications. |
-| **RDS PostgreSQL**    | System of record, including `pgvector`. Automated backups.                                                            |
-| **ElastiCache Redis** | BullMQ, conversation locks, rate limits, Socket.IO adapter. Not a source of truth.                                    |
-| **S3**                | Product images, CSV originals, knowledge docs, conversation media, customer uploads.                                  |
+| Service               | Responsibility                                                                                                                                |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **frontend**          | Next.js operator UI. No business logic, no direct database, no Meta calls.                                                                    |
+| **backend**           | HTTP, webhooks, Socket.IO gateway. Persists inbound, returns `200`, enqueues work (`WORKER_ENABLED=false` when separated).                    |
+| **worker**            | Same NestJS image as backend (`dist/worker.mjs`, `WORKER_ENABLED=true`). BullMQ: AI turns, outbound send, embeddings, rollups, notifications. |
+| **RDS PostgreSQL**    | System of record, including `pgvector`. Automated backups.                                                                                    |
+| **ElastiCache Redis** | BullMQ, conversation locks, rate limits, Socket.IO adapter. Not a source of truth.                                                            |
+| **S3**                | Product images, CSV originals, knowledge docs, conversation media, customer uploads.                                                          |
 
 Backend and worker **must** be the same artifact so domain code cannot drift. Scaling them independently is an ops choice (task count), not an architecture change.
 
@@ -144,6 +144,8 @@ Brain Dump `# Backend` lists the modules. The table below is the ownership contr
 | **Analytics**     | KPI rollups, usage_events / aggregates (billing meters live here operationally)                                    | `AnalyticsService`, `UsageService`                              | Be on the inbound hot path                                                  |
 | **Notifications** | In-app notification records and fan-out to recipients                                                              | `NotificationService`                                           | Decide _when_ to hand off — it only delivers                                |
 | **Realtime**      | Socket.IO gateway, room joins, client event translation                                                            | Gateway only — no tables                                        | Be a source of truth; it is an accelerator                                  |
+| **Widget**        | Website chat widget keys, public webchat session & message relay (`apps/web` `/website`, `/embed`)                 | `WidgetService`                                                 | Bypass `Conversations` / `AI` invariants                                    |
+| **PlatformAdmin** | Startup operator cross-tenant overview console (`apps/web` `/operator`)                                            | Read-only platform admin aggregates                             | Mutate tenant commerce state                                                |
 
 **Audit** (`audit_logs`) is a platform concern invoked by other modules; it is not a twelfth domain with its own product surface.
 
