@@ -97,7 +97,7 @@ Single class `AIOrchestrator`. Sub-objects are functions/classes in the AI modul
 
 ```
 AIOrchestrator.processTurn
-├── IntentClassifier       — JSON intent + confidence (`gpt-5.6-luna`)
+├── IntentClassifier       — deterministic rules first; `gpt-5.6-luna` JSON on ambiguous turns only (`gpt-5.4-nano` offline shadow challenger)
 ├── ContextBuilder         — memory layers + prompt inputs
 ├── MemoryManager          — last 20 msgs, summary, customer, rules
 ├── RagRetriever           — pgvector KNN, tenant-scoped
@@ -144,20 +144,20 @@ Caller already: lock, rate-limit skip/delay, agent enabled, not over hard cap (`
 11. Return TurnResult. Worker: token check → persist message → `transition` if intended → events.
 ```
 
-Wall clock: stay inside p95 **30s** inbound→first reply (NFR-PERF-02). Classifier + tools + one generate should fit; fallbacks consume the rest (`11` §9.5). Do not start a second inbound generate after 20s elapsed — skip to fallback or escalate `ai_timeout`.
+Wall clock: stay inside p95 **30s** inbound→first reply (NFR-PERF-02). Classifier + tools + one generate should fit (`11` §9.5). Do not start a second inbound generate (transient retry) after 20s elapsed — escalate `ai_timeout`.
 
 ---
 
 ## 6. Intent classifier
 
-| Pin             | Value                                                                                                                                         |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model           | `ai_settings` does not override — always `gpt-5.6-luna` (`11`)                                                                                |
-| Temperature     | **0**                                                                                                                                         |
-| `max_tokens`    | **200**                                                                                                                                       |
-| Timeout         | **15s**                                                                                                                                       |
-| Fallback        | none as a second classifier model                                                                                                             |
-| Circuit / error | skip classify; `classifier_error=true` (see §5 step 4). **Not** the `05` §7 ladder — that ladder is for a successful classify below threshold |
+| Pin             | Value                                                                                                                                                     |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model           | `ai_settings` does not override — deterministic rules first, then `gpt-5.6-luna` on ambiguous turns (`11`; `gpt-5.4-nano` offline shadow challenger only) |
+| Temperature     | **0**                                                                                                                                                     |
+| `max_tokens`    | **200**                                                                                                                                                   |
+| Timeout         | **15s**                                                                                                                                                   |
+| Fallback        | none as a second classifier model                                                                                                                         |
+| Circuit / error | skip classify; `classifier_error=true` (see §5 step 4). **Not** the `05` §7 ladder — that ladder is for a successful classify below threshold             |
 
 Output Zod `IntentClassificationSchema`:
 

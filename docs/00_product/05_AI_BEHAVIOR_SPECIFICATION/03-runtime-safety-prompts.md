@@ -153,20 +153,20 @@ A merchant-facing prompt editing UI is **not** in MVP — prompt changes go thro
 
 ## 19. Failure and degradation
 
-| Failure                        | Behaviour                                                                                                                     |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| Primary model unavailable      | Retry **fallback model** (`gpt-5.6-terra`, then `claude-sonnet-5`) before escalating (FR-AI-028)                              |
-| LLM timeout (>15s)             | Retry once, then escalate `HUMAN_REQUIRED` with reason `ai_timeout`                                                           |
-| All models fail                | Queue the turn, notify the owner; optional one-time "we'll reply shortly" per thread. Never send a degraded reply (FR-AI-029) |
-| Meta unavailable               | Queue outbound; inbound ack `200` only after persist                                                                          |
-| Database unavailable           | Retry jobs; do not ack webhooks unless persisted                                                                              |
-| Tool returns an error          | Retry once; then tell the customer we are uncertain and escalate. Never assume a value                                        |
-| Tool returns empty             | State that we could not find it; offer alternatives or handoff                                                                |
-| Stock changed mid-conversation | Re-run `check_inventory()` before order creation; apologise and offer alternatives if insufficient                            |
-| Embedding index stale          | The AI may miss new FAQ content; the `reindex` job runs after catalog and knowledge writes                                    |
-| Tenant over usage limit        | AI paused; humans can still reply; owner notified                                                                             |
-| Customer sends image only      | Ask for text or a product name. Vision is post-MVP                                                                            |
-| Policy conflict between rules  | Escalate `policy_conflict` at `normal` priority — never resolve it autonomously                                               |
+| Failure                        | Behaviour                                                                                                                                                                                                   |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Primary model unavailable      | Retry `meta/muse-spark-1.3` once for eligible transient errors within the latency ceiling (no second-writer LLM in pilot per `ADR-028`), then escalate `HUMAN_REQUIRED` (`integration_failure`) (FR-AI-028) |
+| LLM timeout (>15s)             | Retry once only if turn budget allows (<20s elapsed), then escalate `HUMAN_REQUIRED` with reason `ai_timeout`                                                                                               |
+| All attempts fail              | Escalate `HUMAN_REQUIRED`, notify the owner; optional fixed handoff notice (`sender_type=system`, once per thread/incident). Never send a degraded reply (FR-AI-029)                                        |
+| Meta unavailable               | Queue outbound; inbound ack `200` only after persist                                                                                                                                                        |
+| Database unavailable           | Retry jobs; do not ack webhooks unless persisted                                                                                                                                                            |
+| Tool returns an error          | Retry once; then tell the customer we are uncertain and escalate. Never assume a value                                                                                                                      |
+| Tool returns empty             | State that we could not find it; offer alternatives or handoff                                                                                                                                              |
+| Stock changed mid-conversation | Re-run `check_inventory()` before order creation; apologise and offer alternatives if insufficient                                                                                                          |
+| Embedding index stale          | The AI may miss new FAQ content; the `reindex` job runs after catalog and knowledge writes                                                                                                                  |
+| Tenant over usage limit        | AI paused; humans can still reply; owner notified                                                                                                                                                           |
+| Customer sends image only      | Ask for text or a product name. Vision is post-MVP                                                                                                                                                          |
+| Policy conflict between rules  | Escalate `policy_conflict` at `normal` priority — never resolve it autonomously                                                                                                                             |
 
 The consistent principle: **a degraded reply is worse than a handoff**. Every failure is **logged**. Every failure path terminates in either silence plus a notified human, or an honest statement of uncertainty. None terminates in a guess.
 

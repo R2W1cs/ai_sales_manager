@@ -18,7 +18,7 @@ This document defines the canonical **intent classification architecture** for t
 
 ### 1.1 In Scope
 
-- Hybrid two-stage classification: High-speed deterministic rule matcher followed by a cheap structured LLM fallback (`gpt-5.6-luna`).
+- Hybrid two-stage classification: High-speed deterministic rule matcher followed by a cheap structured LLM fallback (`gpt-5.6-luna` / `openai/gpt-4o-mini`) on ambiguous messages only. Offline challenger `gpt-5.4-nano` (`reasoning.effort = none`) is evaluated in shadow mode across Derja Arabic, Arabizi, French, and code-switching (scored on wrong tool routes, missed handoffs, and order/refund/cancel errors) before any live switch.
 - The canonical 12-intent taxonomy plus `unknown` fallback.
 - Rule ordering, match strength semantics, and precedence hierarchies.
 - LLM confidence thresholds and the clarification/escalation ladder.
@@ -181,12 +181,12 @@ When no deterministic rule matches with high match strength (or when forced via 
 
 Per `11_TECH_STACK.md` §9 and `packages/shared/src/ai/index.ts`:
 
-- **Model ID**: `gpt-5.6-luna` (pinned; never overridden by merchant `ai_settings`).
+- **Model ID**: `gpt-5.6-luna` (`openai/gpt-4o-mini`; pinned; never overridden by merchant `ai_settings`; `gpt-5.4-nano` is offline shadow-mode challenger only).
 - **Temperature**: `0.0` (strict deterministic classification).
 - **Max Output Tokens**: `200`.
 - **Response Format**: `json_object` (`Structured Output` mode enforced).
 - **Timeout**: `15.0s` abort limit.
-- **Customer-Facing Isolation**: The primary customer response models (`gemini-3.5-flash` or `gpt-5.6-terra`) must **never** be used for intent classification.
+- **Customer-Facing Isolation**: The primary customer response model (`meta/muse-spark-1.3`) must **never** be used for intent classification.
 
 ### 5.2 LLM System Prompt & Output Schema
 

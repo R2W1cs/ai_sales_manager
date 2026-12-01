@@ -4,16 +4,16 @@ AI _behaviour_ (intents, tools, grounding, output constraints) is canonically sp
 
 ### 10.1 Agent configuration
 
-| ID        | Requirement                                                                                                                                                    | Priority | Verify      |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------- |
-| FR-AI-001 | Each business has exactly one configurable primary sales agent in MVP.                                                                                         | M        | AT          |
-| FR-AI-002 | Owner/Admin can configure agent name, personality description, default language (`ar` / `fr` / `en`), tone, and greeting and fallback templates.               | M        | AT          |
-| FR-AI-003 | Owner/Admin can configure sales strategy flags (upsell aggressiveness, cross-sell on/off).                                                                     | M        | AT          |
-| FR-AI-004 | Owner/Admin can set the escalation confidence threshold; default is 0.65.                                                                                      | M        | AT          |
-| FR-AI-005 | Owner/Admin can configure model settings: primary model, fallback model, max tokens, temperature, retrieval top-k, blocked topics, and a custom system append. | S        | AT          |
-| FR-AI-006 | Owner/Admin can enable or disable the agent globally for the business.                                                                                         | M        | AT          |
-| FR-AI-007 | Configuration changes take effect on the next conversation turn without redeploy.                                                                              | M        | AT          |
-| FR-AI-008 | Multiple agents per business, per-channel agents.                                                                                                              | W        | — (Phase 5) |
+| ID        | Requirement                                                                                                                                                                                                        | Priority | Verify      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- | ----------- |
+| FR-AI-001 | Each business has exactly one configurable primary sales agent in MVP.                                                                                                                                             | M        | AT          |
+| FR-AI-002 | Owner/Admin can configure agent name, personality description, default language (`ar` / `fr` / `en`), tone, and greeting and fallback templates.                                                                   | M        | AT          |
+| FR-AI-003 | Owner/Admin can configure sales strategy flags (upsell aggressiveness, cross-sell on/off).                                                                                                                         | M        | AT          |
+| FR-AI-004 | Owner/Admin can set the escalation confidence threshold; default is 0.65.                                                                                                                                          | M        | AT          |
+| FR-AI-005 | Owner/Admin can configure model settings: pinned primary model (`meta/muse-spark-1.3`), optional fallback (`none` in pilot), max tokens, temperature, retrieval top-k, blocked topics, and a custom system append. | S        | AT          |
+| FR-AI-006 | Owner/Admin can enable or disable the agent globally for the business.                                                                                                                                             | M        | AT          |
+| FR-AI-007 | Configuration changes take effect on the next conversation turn without redeploy.                                                                                                                                  | M        | AT          |
+| FR-AI-008 | Multiple agents per business, per-channel agents.                                                                                                                                                                  | W        | — (Phase 5) |
 
 ### 10.2 Reply modes
 
@@ -44,7 +44,7 @@ AI _behaviour_ (intents, tools, grounding, output constraints) is canonically sp
 | FR-AI-025 | Every outbound AI message records intent, confidence, tools called, model, latency, and prompt version.                                                                                                                                            | M        | AT     |
 | FR-AI-026 | Prompts are versioned; the active version per type is immutable and a change creates a new version.                                                                                                                                                | M        | AT     |
 | FR-AI-027 | Platform default prompts are seeded per business and can be overridden by the merchant.                                                                                                                                                            | M        | AT     |
-| FR-AI-028 | If the primary model fails, the system retries with the fallback model before escalating.                                                                                                                                                          | M        | AT, OB |
+| FR-AI-028 | If the primary model fails on an eligible transient error, the system retries once within the latency ceiling (or uses a configured fallback model if enabled) before escalating (`ADR-028`).                                                      | M        | AT, OB |
 | FR-AI-029 | If all model attempts fail or exceed the latency ceiling, the conversation escalates to human with an integration/timeout reason rather than sending a degraded reply.                                                                             | M        | AT     |
 | FR-AI-030 | Owner/Admin can run a playground conversation against current configuration without touching a live channel.                                                                                                                                       | M        | MT     |
 | FR-AI-031 | The playground can run the four canned scenarios (price, angry customer, buying intent, recommendation) and free-form chat; it shows the AI response and tools called; the decision trace is visible to Owner/Admin only.                          | M        | MT     |

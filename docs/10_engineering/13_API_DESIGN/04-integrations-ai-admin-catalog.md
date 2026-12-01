@@ -25,9 +25,9 @@ Behind `feature_flags.whatsapp_enabled`. Otherwise **403** `feature_disabled`. A
 
 Unofficial WhatsApp APIs: **forbidden** in the codebase (FR-INT-032).
 
-### 10.3 Webhooks — `hooks.<apex>`
+### 10.3 Webhooks — `api.<domain>` (pilot) / `hooks.<apex>` (ECS)
 
-Canonical URL: `https://hooks.<apex>/api/v1/webhooks/meta` (`18_DEPLOYMENT.md`).
+Canonical URL: `https://<API_DOMAIN>/api/v1/webhooks/meta` in the single-VPS pilot (`ADR-029`), or `https://hooks.<apex>/api/v1/webhooks/meta` in the ECS target (`18_DEPLOYMENT.md`).
 
 | Method | Path                                | Auth                              | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | ------ | ----------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -103,5 +103,33 @@ Image POST returns `{ "id", "url" }` (signed GET). DB stores key/URL, not bytes.
 `POST /api/v1/business-rules` — **new row**, closes previous `effective_to` (FR-KNOW-008). Body: `ruleType`, `payload` (discriminated Zod in `12` §14.8), `priority`, `enabled`.
 
 `PATCH /api/v1/business-rules/:id` — only `enabled` / `effective_to` on the current row. Do not mutate `payload` in place; POST a new version.
+
+---
+
+## 12.5 Website widget & startup operator console
+
+| Method | Path                                                                      | Perm / Auth           | Notes                                                         |
+| ------ | ------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------- |
+| `GET`  | `/api/v1/website-widget`                                                  | `integrations.manage` | Fetch embed script config & public widget key                 |
+| `POST` | `/api/v1/website-widget/rotate`                                           | `integrations.manage` | Rotate public widget key                                      |
+| `GET`  | `/api/v1/public/widget/:publicKey`                                        | Public                | Widget bootstrap metadata (business name, greeting)           |
+| `POST` | `/api/v1/public/widget/:publicKey/messages`                               | Public                | Inbound website widget message (`ConversationSource.website`) |
+| `GET`  | `/api/v1/public/widget/:publicKey/conversations/:conversationId/messages` | Public                | Poll widget conversation messages                             |
+| `GET`  | `/api/v1/platform/overview`                                               | Platform operator     | Cross-tenant overview for `/operator` console                 |
+| `GET`  | `/api/v1/platform/businesses/:id`                                         | Platform operator     | Per-tenant drilldown for `/operator` console                  |
+
+---
+
+## 12.5 Website widget & startup operator console
+
+| Method | Path                                                                      | Perm / Auth           | Notes                                                         |
+| ------ | ------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------- |
+| `GET`  | `/api/v1/website-widget`                                                  | `integrations.manage` | Fetch embed script config & public widget key                 |
+| `POST` | `/api/v1/website-widget/rotate`                                           | `integrations.manage` | Rotate public widget key                                      |
+| `GET`  | `/api/v1/public/widget/:publicKey`                                        | Public                | Widget bootstrap metadata (business name, greeting)           |
+| `POST` | `/api/v1/public/widget/:publicKey/messages`                               | Public                | Inbound website widget message (`ConversationSource.website`) |
+| `GET`  | `/api/v1/public/widget/:publicKey/conversations/:conversationId/messages` | Public                | Poll widget conversation messages                             |
+| `GET`  | `/api/v1/platform/overview`                                               | Platform operator     | Cross-tenant overview for `/operator` console                 |
+| `GET`  | `/api/v1/platform/businesses/:id`                                         | Platform operator     | Per-tenant drilldown for `/operator` console                  |
 
 ---

@@ -111,27 +111,27 @@ Indexes: btree `(business_id, source_type)`; HNSW on `embedding` `vector_cosine_
 
 ### 11.2 `ai_settings` — 1:1 `business_id` PK
 
-| Column                              | Type          | Null | Notes                                                  |
-| ----------------------------------- | ------------- | ---- | ------------------------------------------------------ |
-| `business_id`                       | uuid          | PK   |                                                        |
-| `model_primary`                     | text          | NO   | Must be a pin in `11` §9.3. Default `gemini-3.5-flash` |
-| `model_fallback`                    | text          | NO   | Default `gpt-5.6-terra`                                |
-| `max_tokens`                        | integer       | NO   |                                                        |
-| `temperature`                       | numeric(2,1)  | NO   |                                                        |
-| `rag_top_k`                         | integer       | NO   |                                                        |
-| `include_product_images_in_context` | boolean       | NO   | Default false                                          |
-| `blocked_topics`                    | text[]        | NO   | Default `{}`                                           |
-| `custom_system_append`              | text          | YES  |                                                        |
-| `reply_mode`                        | `ReplyMode`   | NO   | New business: `approval_required`                      |
-| `lead_hot_min`                      | integer       | NO   | Default 80                                             |
-| `lead_warm_min`                     | integer       | NO   | Default 50                                             |
-| `reservation_ttl_minutes`           | integer       | NO   | Default 30                                             |
-| `inactivity_close_days`             | integer       | NO   | Default 30                                             |
-| `monthly_ai_budget_usd`             | numeric(12,3) | YES  | Owner cap; with plan limits                            |
-| `created_at`                        | timestamptz   | NO   |                                                        |
-| `updated_at`                        | timestamptz   | NO   |                                                        |
+| Column                              | Type          | Null | Notes                                                     |
+| ----------------------------------- | ------------- | ---- | --------------------------------------------------------- |
+| `business_id`                       | uuid          | PK   |                                                           |
+| `model_primary`                     | text          | NO   | Must be a pin in `11` §9.3. Default `meta/muse-spark-1.3` |
+| `model_fallback`                    | text          | NO   | Default `none` (disabled in pilot per `ADR-028`)          |
+| `max_tokens`                        | integer       | NO   |                                                           |
+| `temperature`                       | numeric(2,1)  | NO   |                                                           |
+| `rag_top_k`                         | integer       | NO   |                                                           |
+| `include_product_images_in_context` | boolean       | NO   | Default false                                             |
+| `blocked_topics`                    | text[]        | NO   | Default `{}`                                              |
+| `custom_system_append`              | text          | YES  |                                                           |
+| `reply_mode`                        | `ReplyMode`   | NO   | New business: `approval_required`                         |
+| `lead_hot_min`                      | integer       | NO   | Default 80                                                |
+| `lead_warm_min`                     | integer       | NO   | Default 50                                                |
+| `reservation_ttl_minutes`           | integer       | NO   | Default 30                                                |
+| `inactivity_close_days`             | integer       | NO   | Default 30                                                |
+| `monthly_ai_budget_usd`             | numeric(12,3) | YES  | Owner cap; with plan limits                               |
+| `created_at`                        | timestamptz   | NO   |                                                           |
+| `updated_at`                        | timestamptz   | NO   |                                                           |
 
-Second fallback (`claude-sonnet-5`) is a **platform constant** in the orchestrator, not a column. The API must not set `model_primary` / `model_fallback` to an unpinned id.
+No second-writer fallback constant is active in pilot (`ADR-028`); on transient failure, retry primary once then escalate `HUMAN_REQUIRED`. The API must not set `model_primary` / `model_fallback` to an unpinned id.
 
 ### 11.3 `ai_prompts`
 
