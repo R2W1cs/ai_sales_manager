@@ -25,7 +25,7 @@ import { HandoffContextSchema } from "@app/shared";
 import { ConversationLockService } from "../../conversations/threads/conversation-lock.service";
 import { logger } from "../../lib/logger";
 import { prisma as defaultPrisma } from "../../lib/prisma";
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import { InjectPrisma } from "../../platform/core/prisma.token";
 import { OrchestratorService } from "../orchestrator/orchestrator.service";
 
@@ -129,6 +129,10 @@ export class SuggestService implements OnModuleInit, OnModuleDestroy {
       this.queue ??= new Queue<SuggestJobData>(SUGGEST_QUEUE, {
         connection,
       });
+
+      if (!areWorkersEnabled()) {
+        return;
+      }
 
       this.worker = new Worker<SuggestJobData>(
         SUGGEST_QUEUE,

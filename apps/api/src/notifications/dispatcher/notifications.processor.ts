@@ -9,7 +9,7 @@ import type { PrismaClient, NotificationType, HandoffPriority, Notification } fr
 import { Queue, Worker, type Job } from "bullmq";
 
 import { prisma as defaultPrisma } from "../../lib/prisma";
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import { RealtimeService } from "../../realtime";
 
 export const NOTIFICATIONS_QUEUE = "notifications";
@@ -60,6 +60,10 @@ export class NotificationsProcessor implements OnModuleInit, OnModuleDestroy {
       this.queue ??= new Queue<NotificationJobData>(NOTIFICATIONS_QUEUE, {
         connection,
       });
+
+      if (!areWorkersEnabled()) {
+        return;
+      }
 
       this.worker = new Worker<NotificationJobData>(
         NOTIFICATIONS_QUEUE,

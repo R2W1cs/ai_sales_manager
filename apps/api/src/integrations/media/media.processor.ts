@@ -4,7 +4,7 @@ import { Queue, Worker, type Job, UnrecoverableError } from "bullmq";
 
 import { logger } from "../../lib/logger";
 import { prisma } from "../../lib/prisma";
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import { MetaOAuthService } from "../meta/meta-oauth.service";
 import {
   FETCH_INBOUND_MEDIA_JOB,
@@ -43,6 +43,10 @@ export class MediaProcessor implements OnModuleInit, OnModuleDestroy {
       this.queue ??= new Queue<FetchInboundMediaJobData>(FETCH_INBOUND_MEDIA_QUEUE, {
         connection,
       });
+
+      if (!areWorkersEnabled()) {
+        return;
+      }
 
       this.worker = new Worker<FetchInboundMediaJobData>(
         FETCH_INBOUND_MEDIA_QUEUE,

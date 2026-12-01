@@ -7,8 +7,8 @@
  */
 import { TerminusModule } from "@nestjs/terminus";
 
-jest.mock("../../src/lib/queue.js", () => ({ connection: {} }));
-jest.mock("../../src/lib/queue", () => ({ connection: {} }));
+jest.mock("../../src/lib/queue.js", () => ({ connection: {}, areWorkersEnabled: () => false }));
+jest.mock("../../src/lib/queue", () => ({ connection: {}, areWorkersEnabled: () => false }));
 
 import { PRISMA_CLIENT } from "../../src/platform/core/prisma.token";
 import { HealthIndicatorsService } from "../../src/platform/health/health-indicators.service";

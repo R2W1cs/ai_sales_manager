@@ -8,7 +8,7 @@ import {
 } from "@nestjs/common";
 import { Queue, Worker, type Job, UnrecoverableError } from "bullmq";
 
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import {
   DEFAULT_ANALYTICS_TIMEZONE,
   DailyRollupService,
@@ -76,6 +76,10 @@ export class DailyRollupProcessor implements OnModuleInit, OnModuleDestroy {
         connection,
         defaultJobOptions: ROLLUP_JOB_OPTS,
       });
+
+      if (!areWorkersEnabled()) {
+        return;
+      }
 
       // Register 00:05 UTC nightly repeatable job (5 0 * * *)
       await this.setupRepeatableJob();

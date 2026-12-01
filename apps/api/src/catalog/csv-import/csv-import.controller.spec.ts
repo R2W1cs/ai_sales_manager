@@ -26,6 +26,7 @@ jest.mock("../../lib/storage.js", () => ({
 
 jest.mock("../../lib/queue.js", () => ({
   connection: {},
+  areWorkersEnabled: () => true,
 }));
 
 import { PERMISSIONS_KEY } from "../../platform/security/permissions";
