@@ -45,7 +45,7 @@ Opaque provider blobs (`integration_events.payload` / `headers`, `idempotency_ke
   "intent": "purchase_intent",
   "confidence": 0.92,
   "tools_called": ["check_inventory"],
-  "model": "gemini-3.5-flash",
+  "model": "meta/muse-spark-1.3",
   "latency_ms": 1800,
   "prompt_version_id": "uuid",
   "fallback_used": false
@@ -72,7 +72,7 @@ Opaque provider blobs (`integration_events.payload` / `headers`, `idempotency_ke
   "policy_outcomes": {},
   "tools_called": ["search_products"],
   "rag_chunk_ids": [],
-  "models_attempted": ["gemini-3.5-flash"],
+  "models_attempted": ["meta/muse-spark-1.3"],
   "circuit_skipped": [],
   "classifier_error": false,
   "grounding_passed": true,
