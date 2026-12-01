@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+
 import * as argon2 from "argon2";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
@@ -46,6 +48,78 @@ function parseTrustedProxies(): string[] | undefined {
     .map((s) => s.trim())
     .filter(Boolean);
   return entries.length > 0 ? entries : undefined;
+}
+
+interface VerificationJwtPayload {
+  email: string;
+  userId?: string;
+  updateTo?: string;
+}
+
+function parseJsonObject(segment: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(segment, "base64url").toString("utf8"));
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function verifyVerificationJwtPayload(
+  token: string,
+  signingSecret: string,
+): VerificationJwtPayload | null {
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    return null;
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = parseJsonObject(headerB64);
+  if (!header || header.alg !== "HS256") {
+    return null;
+  }
+
+  const expectedSig = createHmac("sha256", signingSecret)
+    .update(`${headerB64}.${payloadB64}`)
+    .digest();
+  const actualSig = Buffer.from(sigB64, "base64url");
+  if (expectedSig.length !== actualSig.length || !timingSafeEqual(expectedSig, actualSig)) {
+    return null;
+  }
+
+  const payload = parseJsonObject(payloadB64);
+  if (
+    !payload ||
+    typeof payload.email !== "string" ||
+    typeof payload.exp !== "number" ||
+    payload.exp * 1000 <= Date.now()
+  ) {
+    return null;
+  }
+
+  return {
+    email: payload.email,
+    userId: typeof payload.userId === "string" ? payload.userId : undefined,
+    updateTo: typeof payload.updateTo === "string" ? payload.updateTo : undefined,
+  };
+}
+
+function extractVerifyEmailToken(ctx: { query?: unknown; request?: Request }): string {
+  const queryToken =
+    ctx.query && typeof ctx.query === "object"
+      ? (ctx.query as Record<string, unknown>).token
+      : undefined;
+  if (typeof queryToken === "string" && queryToken.trim().length > 0) {
+    return queryToken.trim();
+  }
+  if (ctx.request?.url) {
+    try {
+      return new URL(ctx.request.url).searchParams.get("token")?.trim() ?? "";
+    } catch {
+      return "";
+    }
+  }
+  return "";
 }
 
 const useSecureCookies =
@@ -306,7 +380,25 @@ export const auth = betterAuth({
         }
       }
 
-      // 3. Force trustDevice = false on all 2FA verification endpoints.
+      // 3. Reject email-verification token replay once the account is already verified.
+      if (ctx.path === "/verify-email") {
+        const token = extractVerifyEmailToken(ctx);
+        const payload = token ? verifyVerificationJwtPayload(token, secret) : null;
+        if (payload && !payload.updateTo) {
+          const user = await prisma.user.findUnique({
+            where: { email: payload.email.toLowerCase().trim() },
+            select: { id: true, emailVerified: true },
+          });
+          if (user?.emailVerified && (!payload.userId || payload.userId === user.id)) {
+            throw new APIError("BAD_REQUEST", {
+              code: "EMAIL_ALREADY_VERIFIED",
+              message: "Email address is already verified.",
+            });
+          }
+        }
+      }
+
+      // 4. Force trustDevice = false on all 2FA verification endpoints.
       if (
         ctx.path === "/two-factor/verify-totp" ||
         ctx.path === "/two-factor/verify-backup-code" ||

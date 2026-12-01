@@ -1,11 +1,22 @@
 "use client";
 
-import { Building2, Flame, Hand, MessageSquare, Radio, ShoppingBag, Sparkles } from "lucide-react";
+import {
+  Building2,
+  Flame,
+  Hand,
+  MessageSquare,
+  Plus,
+  Radio,
+  ShoppingBag,
+  Sparkles,
+} from "lucide-react";
 import type { Route } from "next";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
 
+import { ProvisionClientDialog } from "@/components/operator/provision-client-dialog";
+import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +53,7 @@ interface PlatformOverview {
     country: string;
     planName: string | null;
     ownerEmail: string | null;
+    pendingOwnerEmail: string | null;
     memberCount: number;
     conversationCount: number;
     messageCountToday: number;
@@ -75,6 +87,8 @@ export default function OperatorHomePage(): React.ReactElement {
   const [data, setData] = useState<PlatformOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [isProvisionOpen, setIsProvisionOpen] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const hasData = React.useRef(false);
 
   useEffect(() => {
@@ -104,7 +118,7 @@ export default function OperatorHomePage(): React.ReactElement {
       window.clearInterval(poll);
       window.clearInterval(clock);
     };
-  }, [t]);
+  }, [t, reloadNonce]);
 
   const updatedSeconds = data
     ? Math.max(0, Math.floor((now - Date.parse(data.generatedAt)) / 1000))
@@ -117,17 +131,33 @@ export default function OperatorHomePage(): React.ReactElement {
           <h1 className="text-2xl font-bold tracking-tight">{t("title")}</h1>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t("subtitle")}</p>
         </div>
-        <div className="inline-flex items-center gap-2 rounded-full border border-success/30 bg-success/10 px-3 py-1 text-xs font-medium text-success">
-          <span className="relative flex size-2">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-70" />
-            <span className="relative inline-flex size-2 rounded-full bg-success" />
-          </span>
-          {t("live")}
-          {updatedSeconds !== null ? (
-            <span className="text-success/80">{t("updated", { count: updatedSeconds })}</span>
-          ) : null}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center gap-2 rounded-full border border-success/30 bg-success/10 px-3 py-1 text-xs font-medium text-success">
+            <span className="relative flex size-2">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-70" />
+              <span className="relative inline-flex size-2 rounded-full bg-success" />
+            </span>
+            {t("live")}
+            {updatedSeconds !== null ? (
+              <span className="text-success/80">{t("updated", { count: updatedSeconds })}</span>
+            ) : null}
+          </div>
+          <Button
+            type="button"
+            data-testid="open-provision-dialog-button"
+            onClick={() => setIsProvisionOpen(true)}
+          >
+            <Plus className="me-1.5 size-4" aria-hidden="true" />
+            <span>{t("onboardClient")}</span>
+          </Button>
         </div>
       </div>
+
+      <ProvisionClientDialog
+        open={isProvisionOpen}
+        onOpenChange={setIsProvisionOpen}
+        onProvisioned={() => setReloadNonce((n) => n + 1)}
+      />
 
       {error ? (
         <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
@@ -275,12 +305,23 @@ export default function OperatorHomePage(): React.ReactElement {
                     </p>
                     <p className="mt-1 truncate text-xs text-muted-foreground">
                       {business.country}
-                      {business.ownerEmail ? ` · ${business.ownerEmail}` : ""}
+                      {business.ownerEmail
+                        ? ` · ${business.ownerEmail}`
+                        : business.pendingOwnerEmail
+                          ? ` · ${business.pendingOwnerEmail}`
+                          : ""}
                     </p>
                   </div>
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">
-                    {business.planName ?? t("noPlan")}
-                  </span>
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                    {!business.ownerEmail && business.pendingOwnerEmail ? (
+                      <span className="rounded-sm bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning">
+                        {t("invitePendingBadge")}
+                      </span>
+                    ) : null}
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">
+                      {business.planName ?? t("noPlan")}
+                    </span>
+                  </div>
                 </div>
                 <div className="mt-4 grid grid-cols-3 gap-2 text-center">
                   <MiniStat

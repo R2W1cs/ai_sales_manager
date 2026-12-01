@@ -119,7 +119,7 @@ Member removed: do **not** revoke refresh unless it was the last membership (`12
 | Invitation     | **7 days** | `sha256` of 32-byte CSPRNG     | Resend email, raw once                   |
 | Password reset | **1 hour** | `sha256`, single-use `used_at` | Resend; `forgot-password` always **204** |
 
-Accept invite: cannot create a second Owner. Existing user joins; new user sets password + name (`13`).
+Accept invite: tenant-level invites cannot create a second Owner; `owner` invitations are accepted only when issued by a verified `platform_admin` (`users.platform_admin = true`) during pilot onboarding. Existing user joins; new user sets password + name (`13`).
 
 ### 3.6 Google (Should FR-AUTH-006)
 
@@ -159,14 +159,14 @@ Employee may `GET /integrations` **status only** (`13` §10.1) — that is `inbo
 
 ### 5.2 Ownership rules
 
-| Rule                                                          | Pin                                                       |
-| ------------------------------------------------------------- | --------------------------------------------------------- |
-| Fourth role / custom roles                                    | **No** (FR-BIZ-015 Won't)                                 |
-| Platform operator role                                        | **No** in MVP. Ops = AWS + SQL + platform `feature_flags` |
-| Transfer Owner                                                | **No** in MVP                                             |
-| Demote / remove the sole Owner                                | **403**                                                   |
-| Invite Owner                                                  | **403**                                                   |
-| Employee traces / playground / audit / export / erase / merge | **403**                                                   |
+| Rule                                                          | Pin                                                                           |
+| ------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Fourth role / custom roles                                    | **No** (FR-BIZ-015 Won't)                                                     |
+| Platform operator role                                        | `users.platform_admin` + mandatory MFA for `/operator` & `/api/v1/platform/*` |
+| Transfer Owner                                                | **No** in MVP                                                                 |
+| Demote / remove the sole Owner                                | **403**                                                                       |
+| Invite Owner (tenant `/businesses/:id/invitations`)           | **403** (only `platform_admin` via `/api/v1/platform/*`)                      |
+| Employee traces / playground / audit / export / erase / merge | **403**                                                                       |
 
 ### 5.3 `customers.erase` (NFR-SEC-10)
 

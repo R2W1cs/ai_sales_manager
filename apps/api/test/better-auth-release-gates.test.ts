@@ -481,13 +481,14 @@ describe("Better Auth 1.7.27 Release Gates (Real HTTP + PostgreSQL + Redis + Soc
     assert.equal(verifyRes.status, 200);
     assert.equal(verifyJar.has("session_token"), false);
 
-    // Replay of verification token must not create a session
+    // Replay of verification token must be rejected once email is already verified and never create a session
     const replayVerifyRes = await httpJson(
       `/api/auth/verify-email?token=${encodeURIComponent(verifyToken)}`,
       { method: "GET", jar: verifyJar },
     );
     assert.equal(verifyJar.has("session_token"), false);
-    assert.ok(replayVerifyRes.status >= 200);
+    assert.equal(replayVerifyRes.status, 400);
+    assert.equal(replayVerifyRes.data.code, "EMAIL_ALREADY_VERIFIED");
 
     // 5. Verified sign-in -> accept invitation creates Member + BusinessMember atomically
     const repJar = new CookieJar();

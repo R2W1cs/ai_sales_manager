@@ -30,6 +30,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
+import { rememberActiveBusiness } from "@/lib/active-business";
 import { ApiClientError } from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
 import type { SessionDto, UserDto } from "@app/shared";
@@ -73,15 +74,23 @@ async function acceptInviteSafe(
   onRefresh: () => Promise<SessionDto | null>,
 ): Promise<{ nextRoute?: Route; error?: unknown }> {
   try {
-    await onAcceptInvite(token);
+    const accepted = await onAcceptInvite(token);
+    if (typeof window !== "undefined" && accepted?.businessId) {
+      rememberActiveBusiness(accepted.businessId);
+    }
+    const postAcceptRoute = accepted?.role === "owner" ? "/onboarding" : "/inbox";
     const refreshed = await onRefresh();
     if (refreshed?.mfaSetupRequired) {
-      return { nextRoute: "/2fa/setup" as Route };
+      return {
+        nextRoute: `/2fa/setup?redirect=${encodeURIComponent(postAcceptRoute)}` as Route,
+      };
     }
     if (refreshed?.mfaChallengeRequired) {
-      return { nextRoute: "/2fa" as Route };
+      return {
+        nextRoute: `/2fa?redirect=${encodeURIComponent(postAcceptRoute)}` as Route,
+      };
     }
-    return { nextRoute: "/inbox" as Route };
+    return { nextRoute: postAcceptRoute as Route };
   } catch (err) {
     return { error: err };
   }
