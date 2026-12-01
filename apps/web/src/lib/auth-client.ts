@@ -1,4 +1,8 @@
-import { organizationClient, twoFactorClient } from "better-auth/client/plugins";
+import {
+  inferAdditionalFields,
+  organizationClient,
+  twoFactorClient,
+} from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 
 import { env } from "@app/shared/web";
@@ -6,6 +10,20 @@ import { env } from "@app/shared/web";
 export const authClient = createAuthClient({
   baseURL: typeof window !== "undefined" ? window.location.origin : env.NEXT_PUBLIC_API_URL,
   plugins: [
+    inferAdditionalFields({
+      user: {
+        platformAdmin: {
+          type: "boolean",
+          required: false,
+        },
+      },
+      session: {
+        mfaVerified: {
+          type: "boolean",
+          required: false,
+        },
+      },
+    }),
     organizationClient(),
     twoFactorClient({
       onTwoFactorRedirect() {

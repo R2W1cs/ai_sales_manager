@@ -223,6 +223,38 @@ describe("Realtime WebSocket gateway & rooms (Socket.IO) (T-CONV-06)", () => {
         "Forbidden: Access to this business is forbidden",
       );
     });
+
+    it("Rejects WebSocket handshake from untrusted Origin (CSWSH protection)", async () => {
+      const validToken = createAccessToken(testUserId);
+
+      await expect(
+        gateway.authenticateSocket({
+          handshake: {
+            auth: { token: validToken, businessId: testBusinessId },
+            headers: { origin: "https://evil.attacker.example" },
+          },
+        }),
+      ).rejects.toThrow("Forbidden: Untrusted WebSocket origin");
+    });
+
+    it("Allows WebSocket handshake from trusted Origin", async () => {
+      const validToken = createAccessToken(testUserId);
+      prismaMock.businessMember.findFirst.mockResolvedValue({
+        id: "bm-1",
+        user_id: testUserId,
+        business_id: testBusinessId,
+        removed_at: null,
+        business: { id: testBusinessId, deleted_at: null },
+      });
+
+      const authData = await gateway.authenticateSocket({
+        handshake: {
+          auth: { token: validToken, businessId: testBusinessId },
+          headers: { origin: "http://localhost:3000" },
+        },
+      });
+      expect(authData.user.id).toBe(testUserId);
+    });
   });
 
   describe("Tenant Room Isolation & Occupancy", () => {

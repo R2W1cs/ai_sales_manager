@@ -1,5 +1,6 @@
-import { Module } from "@nestjs/common";
+import { forwardRef, Module } from "@nestjs/common";
 
+import { AuthModule } from "../auth";
 import { RealtimeModule } from "../realtime";
 import { ActivationController } from "./activation/activation.controller";
 import { ActivationService } from "./activation/activation.service";
@@ -16,7 +17,7 @@ import { BusinessesService } from "./workspace/businesses.service";
 import { WorkspacesController } from "./workspace/workspaces.controller";
 
 @Module({
-  imports: [RealtimeModule],
+  imports: [forwardRef(() => AuthModule), RealtimeModule],
   controllers: [
     BusinessesController,
     WorkspacesController,

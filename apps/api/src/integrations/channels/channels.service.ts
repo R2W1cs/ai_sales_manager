@@ -76,6 +76,8 @@ export interface OAuthCallbackDto {
   state?: string;
   businessId?: string;
   userId?: string;
+  authenticatedBusinessId?: string;
+  authenticatedUserId?: string;
   channel?: Channel;
   externalAccountId?: string;
   displayName?: string;
@@ -236,7 +238,6 @@ export class ChannelsService {
     options?: {
       redirectUri?: string;
       returnUrl?: string;
-      state?: string;
       channel?: "instagram" | "messenger" | "all";
     },
   ): Promise<{ authorizationUrl: string; state: string }> {
@@ -247,7 +248,6 @@ export class ChannelsService {
       whatsappEnabled,
       redirectUri: options?.redirectUri,
       returnUrl: options?.returnUrl,
-      state: options?.state,
       channel: options?.channel,
     });
   }
@@ -389,37 +389,61 @@ export class ChannelsService {
     userId?: string;
     returnUrl?: string;
   }> {
-    let resolvedBusinessId = dto.businessId;
-    let resolvedUserId = dto.userId;
-    let targetChannel = dto.channel;
-    let resolvedRedirectUri = dto.redirectUri;
-    let resolvedReturnUrl: string | undefined;
-
-    if (dto.state) {
-      const stateData = await this.metaOAuthService.consumeOAuthState(dto.state);
-      if (stateData) {
-        resolvedBusinessId = stateData.businessId;
-        resolvedUserId = stateData.userId;
-        resolvedReturnUrl = stateData.returnUrl;
-        if (stateData.channel && stateData.channel !== "all") {
-          targetChannel = stateData.channel as Channel;
-        }
-        if (!resolvedRedirectUri && stateData.redirectUri) {
-          resolvedRedirectUri = stateData.redirectUri;
-        }
-      }
-    }
-
-    if (!resolvedBusinessId) {
+    if (!dto.state) {
       throw new BadRequestException({
         error: {
-          code: "validation_error",
-          message: "Missing or invalid OAuth state / business ID",
+          code: "invalid_oauth_state",
+          message: "Missing or invalid OAuth state",
         },
       });
     }
 
-    let token = dto.token;
+    const stateData = await this.metaOAuthService.consumeOAuthState(dto.state);
+    if (!stateData) {
+      throw new BadRequestException({
+        error: {
+          code: "invalid_oauth_state",
+          message: "Missing or expired OAuth state",
+        },
+      });
+    }
+
+    if (dto.authenticatedBusinessId && stateData.businessId !== dto.authenticatedBusinessId) {
+      throw new ForbiddenException({
+        error: {
+          code: "forbidden",
+          message: "OAuth state does not match active business",
+        },
+      });
+    }
+
+    if (
+      dto.authenticatedUserId &&
+      stateData.userId &&
+      stateData.userId !== dto.authenticatedUserId
+    ) {
+      throw new ForbiddenException({
+        error: {
+          code: "forbidden",
+          message: "OAuth state does not match authenticated user",
+        },
+      });
+    }
+
+    const resolvedBusinessId = stateData.businessId;
+    const resolvedUserId = dto.authenticatedUserId ?? stateData.userId;
+    let targetChannel = dto.channel;
+    let resolvedRedirectUri = dto.redirectUri;
+    const resolvedReturnUrl = stateData.returnUrl;
+
+    if (stateData.channel && stateData.channel !== "all") {
+      targetChannel = stateData.channel as Channel;
+    }
+    if (!resolvedRedirectUri && stateData.redirectUri) {
+      resolvedRedirectUri = stateData.redirectUri;
+    }
+
+    let token = dto.authenticatedBusinessId ? dto.token : undefined;
     let expiresIn: number | undefined;
     let authorizedMetaUserId: string | undefined;
 
