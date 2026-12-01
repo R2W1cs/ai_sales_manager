@@ -204,8 +204,8 @@ describe("AI Agent configuration & settings CRUD (`/ai/agents/:id`, `/ai/setting
     it("Happy Path: Owner/Manager retrieves and updates tenant AI settings and reply mode.", async () => {
       prismaMock.aiSettings.findUnique.mockResolvedValue({
         business_id: businessId,
-        model_primary: "gemini-3.5-flash",
-        model_fallback: "gpt-5.6-terra",
+        model_primary: "meta/muse-spark-1.3",
+        model_fallback: "none",
         max_tokens: 400,
         temperature: 0.4,
         rag_top_k: 5,
@@ -224,12 +224,12 @@ describe("AI Agent configuration & settings CRUD (`/ai/agents/:id`, `/ai/setting
 
       const getRes = await controller.getSettings(businessId);
       expect(getRes.replyMode).toBe("approval_required");
-      expect(getRes.modelPrimary).toBe("gemini-3.5-flash");
+      expect(getRes.modelPrimary).toBe("meta/muse-spark-1.3");
 
       prismaMock.aiSettings.update.mockResolvedValue({
         business_id: businessId,
-        model_primary: "gpt-5.6-terra",
-        model_fallback: "claude-sonnet-5",
+        model_primary: "meta/muse-spark-1.3",
+        model_fallback: "none",
         max_tokens: 500,
         temperature: 0.3,
         rag_top_k: 8,
@@ -247,8 +247,8 @@ describe("AI Agent configuration & settings CRUD (`/ai/agents/:id`, `/ai/setting
       });
 
       const updateRes = await controller.updateSettings(businessId, {
-        modelPrimary: "gpt-5.6-terra",
-        modelFallback: "claude-sonnet-5",
+        modelPrimary: "meta/muse-spark-1.3",
+        modelFallback: "none",
         replyMode: "auto_send",
         leadHotMin: 85,
         monthlyAiBudgetUsd: "100.000",
@@ -257,8 +257,8 @@ describe("AI Agent configuration & settings CRUD (`/ai/agents/:id`, `/ai/setting
       expect(prismaMock.aiSettings.update).toHaveBeenCalledWith({
         where: { business_id: businessId },
         data: {
-          model_primary: "gpt-5.6-terra",
-          model_fallback: "claude-sonnet-5",
+          model_primary: "meta/muse-spark-1.3",
+          model_fallback: "none",
           reply_mode: "auto_send",
           lead_hot_min: 85,
           monthly_ai_budget_usd: "100.000",
@@ -266,8 +266,8 @@ describe("AI Agent configuration & settings CRUD (`/ai/agents/:id`, `/ai/setting
       });
 
       expect(updateRes.replyMode).toBe("auto_send");
-      expect(updateRes.modelPrimary).toBe("gpt-5.6-terra");
-      expect(updateRes.modelFallback).toBe("claude-sonnet-5");
+      expect(updateRes.modelPrimary).toBe("meta/muse-spark-1.3");
+      expect(updateRes.modelFallback).toBe("none");
     });
 
     it("Invalid Model (400): Passing unrecognized model string to settings returns 400 Bad Request.", async () => {

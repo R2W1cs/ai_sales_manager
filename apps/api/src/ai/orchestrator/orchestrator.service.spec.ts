@@ -92,8 +92,8 @@ describe("AI Sales Agent core orchestrator & tool execution pipeline (T-AI-01)",
 
   const mockAiSettings = {
     business_id: businessId,
-    model_primary: "gemini-3.5-flash",
-    model_fallback: "gpt-5.6-terra",
+    model_primary: "meta/muse-spark-1.3",
+    model_fallback: "none",
     max_tokens: 400,
     temperature: 0.4,
     rag_top_k: 5,
@@ -265,8 +265,8 @@ describe("AI Sales Agent core orchestrator & tool execution pipeline (T-AI-01)",
     const usageRow = mockAiUsageCreated[0];
     expect(usageRow?.business_id).toBe(businessId);
     expect(usageRow?.conversation_id).toBe(conversationId);
-    expect(usageRow?.model).toBe("gemini-3.5-flash");
-    expect(usageRow?.provider).toBe("google");
+    expect(usageRow?.model).toBe("meta/muse-spark-1.3");
+    expect(usageRow?.provider).toBe("meta");
     expect(Number(usageRow?.tokens_input)).toBeGreaterThan(0);
     expect(Number(usageRow?.tokens_output)).toBeGreaterThan(0);
     expect(Number(usageRow?.estimated_cost_usd)).toBeGreaterThan(0);
@@ -493,7 +493,7 @@ describe("AI Sales Agent core orchestrator & tool execution pipeline (T-AI-01)",
     expect(result.deliveryIntent).toBe("none");
     expect(result.intendedTransition?.toStatus).toBe("HUMAN_REQUIRED");
     expect(result.intendedTransition?.escalationReason).toBe("integration_failure");
-    expect(gateway.generateText).toHaveBeenCalledTimes(3);
+    expect(gateway.generateText).toHaveBeenCalledTimes(2);
   });
 
   it("Reply cache hit: returns cached text and skips LLM provider calls", async () => {
