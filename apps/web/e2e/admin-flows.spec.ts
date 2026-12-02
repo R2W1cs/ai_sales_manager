@@ -2,8 +2,6 @@ import { expect, test } from "@playwright/test";
 
 import { setMockSessionCookie } from "./helpers/auth-cookie";
 
-test.describe.configure({ mode: "serial" });
-
 const mockOwnerUser = {
   id: "user-owner-1",
   email: "owner@moufid.ai",

@@ -1,46 +1,7 @@
-import { execSync } from "node:child_process";
-
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { setMockSessionCookie } from "./helpers/auth-cookie";
-
-test.describe.configure({ mode: "serial" });
-
-/* ------------------------------------------------------------------ */
-/*  Helpers: Redis rate-limit clearing & DB tenant teardown            */
-/* ------------------------------------------------------------------ */
-
-function clearAuthRateLimits(email?: string) {
-  try {
-    const keys = [
-      "rate_limit:auth:ip:127.0.0.1",
-      "rate_limit:auth:ip:::1",
-      "rate_limit:auth:ip:::ffff:127.0.0.1",
-    ];
-    if (email) {
-      keys.push(`rate_limit:auth:email:${email.toLowerCase()}`);
-    }
-    execSync(`docker exec ai-sales-redis redis-cli del ${keys.join(" ")}`, {
-      shell: "/bin/bash",
-      stdio: "ignore",
-    });
-  } catch {
-    // Ignore if docker/redis isn't available
-  }
-}
-
-function cleanupTestUser(email: string) {
-  try {
-    const escapedEmail = email.toLowerCase().replace(/'/g, "''");
-    execSync(
-      `docker exec ai-sales-postgres psql -U postgres -d ai_sales -c "DELETE FROM users WHERE email = '${escapedEmail}';"`,
-      { shell: "/bin/bash", stdio: "ignore" },
-    );
-  } catch {
-    // Ignore if docker/postgres isn't available
-  }
-}
 
 /* ------------------------------------------------------------------ */
 /*  Test Fixtures: mock data for onboarding & inbox phases             */
@@ -131,29 +92,6 @@ const mockNotes: unknown[] = [];
 /* ------------------------------------------------------------------ */
 
 test.describe("Core User Journey E2E (T-WEB-06)", () => {
-  test.beforeAll(async () => {
-    clearAuthRateLimits(TEST_EMAIL);
-    cleanupTestUser(TEST_EMAIL);
-    for (let i = 0; i < 30; i++) {
-      try {
-        const res = await fetch("http://localhost:3000/api/v1/health");
-        if (res.ok) break;
-      } catch {
-        // waiting for API backend to boot
-      }
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
-  });
-
-  test.afterAll(() => {
-    clearAuthRateLimits(TEST_EMAIL);
-    cleanupTestUser(TEST_EMAIL);
-  });
-
-  test.beforeEach(() => {
-    clearAuthRateLimits(TEST_EMAIL);
-  });
-
   /* ======== PHASE 1: Invite-only Signup & Authentication ======== */
 
   test("1. Signup: Invite-only gate on /register and invited signup flow", async ({ page }) => {

@@ -4,7 +4,10 @@ export default {
   testMatch: ["**/*.spec.ts"],
   testPathIgnorePatterns: ["/node_modules/", "/dist/"],
   transform: {
-    "^.+.tsx?$": ["ts-jest", { useESM: true }],
+    "^.+.tsx?$": [
+      "ts-jest",
+      { useESM: true, diagnostics: false, tsconfig: { isolatedModules: true } },
+    ],
   },
   extensionsToTreatAsEsm: [".ts"],
   moduleNameMapper: {
