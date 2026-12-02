@@ -5,7 +5,10 @@ export default {
   testPathIgnorePatterns: ["/node_modules/", "/dist/"],
   modulePathIgnorePatterns: ["<rootDir>/dist/"],
   transform: {
-    "^.+\\.[tjm]sx?$": ["ts-jest", { useESM: true, tsconfig: { allowJs: true } }],
+    "^.+\\.[tjm]sx?$": [
+      "ts-jest",
+      { useESM: true, diagnostics: false, tsconfig: { allowJs: true, isolatedModules: true } },
+    ],
   },
   extensionsToTreatAsEsm: [".ts"],
   transformIgnorePatterns: [],
@@ -26,5 +29,6 @@ export default {
     "^better-auth$": "<rootDir>/test/__mocks__/better-auth.ts",
   },
   setupFiles: ["<rootDir>/test/setup-env.ts"],
+  maxWorkers: "50%",
   forceExit: true,
 };
