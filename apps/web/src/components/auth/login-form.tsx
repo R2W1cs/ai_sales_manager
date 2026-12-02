@@ -34,6 +34,7 @@ export function LoginForm() {
   const router = useRouter();
   const { login } = useAuth();
   const [apiError, setApiError] = useState<unknown | null>(null);
+  const [lastAttemptedEmail, setLastAttemptedEmail] = useState("");
   const loginSchema = useMemo(() => createLoginSchema(tAuth), [tAuth]);
 
   const {
@@ -75,6 +76,7 @@ export function LoginForm() {
 
   async function onSubmit(data: LoginFormData) {
     setApiError(null);
+    setLastAttemptedEmail(data.email.trim());
 
     try {
       const result = await login(data);
@@ -110,6 +112,20 @@ export function LoginForm() {
       setApiError(err);
     }
   }
+
+  const verifyIntent = (apiError as { verifyIntent?: { exp: string; sig: string } } | null)
+    ?.verifyIntent;
+  const verifyEmailHref = (() => {
+    if (!lastAttemptedEmail) {
+      return "/verify-email" as Route;
+    }
+    const params = new URLSearchParams({ email: lastAttemptedEmail });
+    if (verifyIntent?.exp && verifyIntent?.sig) {
+      params.set("exp", verifyIntent.exp);
+      params.set("sig", verifyIntent.sig);
+    }
+    return `/verify-email?${params.toString()}` as Route;
+  })();
 
   return (
     <Card className="w-full border border-border shadow-sm">
@@ -177,10 +193,7 @@ export function LoginForm() {
               {(apiError as { code?: unknown } | null)?.code === "EMAIL_NOT_VERIFIED" ? (
                 <p>
                   {tAuth("verifyEmailRequiredHint")}{" "}
-                  <Link
-                    href={"/verify-email" as Route}
-                    className="font-medium text-primary hover:underline"
-                  >
+                  <Link href={verifyEmailHref} className="font-medium text-primary hover:underline">
                     {tAuth("goToVerifyEmail")}
                   </Link>
                 </p>
