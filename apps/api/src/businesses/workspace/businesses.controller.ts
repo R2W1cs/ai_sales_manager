@@ -84,6 +84,7 @@ export class BusinessesController {
           session: { mfaVerified: Boolean(sessionRecord.mfaVerified) },
           twoFactorEnabled: Boolean(userRecord.twoFactorEnabled),
           enforceAlways: true,
+          requireEnrollment: true,
           enrollmentMessage:
             "Two-factor authentication enrollment is required for workspace creation.",
           challengeMessage:

@@ -12,7 +12,9 @@ import { ErrorBanner } from "@/components/auth/error-banner";
 import {
   buildVerifyReturnPath,
   deriveVerifyEmailViewModel,
+  isValidVerifyEmailParam,
   resendVerificationEmailSafe,
+  verifyEmailIntentSafe,
   verifyEmailTokenSafe,
 } from "@/components/auth/verify-email-helpers";
 import { Button } from "@/components/ui/button";
@@ -133,6 +135,42 @@ function VerifySuccessCard({ loginHref }: { loginHref: Route }) {
   );
 }
 
+function VerifyMissingParamsCard({
+  isError,
+  error,
+  loginHref,
+}: {
+  isError: boolean;
+  error: unknown;
+  loginHref: Route;
+}) {
+  const tAuth = useTranslations("auth");
+  return (
+    <Card className="w-full border-border bg-card shadow-sm">
+      <CardBg />
+      <CardHeader className="space-y-1.5 text-center">
+        <div className="mx-auto flex size-10 items-center justify-center rounded-full bg-destructive/15 text-destructive">
+          <XCircle className="size-5" aria-hidden="true" />
+        </div>
+        <CardTitle className="text-xl font-bold">
+          {isError ? tAuth("verifyEmailErrorTitle") : tAuth("verifyEmailMissingTitle")}
+        </CardTitle>
+        <CardDescription>
+          {isError ? tAuth("verifyEmailErrorDesc") : tAuth("verifyEmailMissingDesc")}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <ErrorBanner error={error} />
+        <Link href={loginHref} className="block w-full">
+          <Button type="button" className="w-full">
+            {tAuth("backToLogin")}
+          </Button>
+        </Link>
+      </CardContent>
+    </Card>
+  );
+}
+
 interface VerifyResendCardProps {
   isError: boolean;
   error: unknown;
@@ -140,7 +178,6 @@ interface VerifyResendCardProps {
   resending: boolean;
   email: string;
   loginHref: Route;
-  onEmailChange: (value: string) => void;
   onSubmit: (e: React.FormEvent) => void;
 }
 
@@ -151,7 +188,6 @@ function VerifyResendCard({
   resending,
   email,
   loginHref,
-  onEmailChange,
   onSubmit,
 }: VerifyResendCardProps) {
   const tAuth = useTranslations("auth");
@@ -190,7 +226,7 @@ function VerifyResendCard({
               id="resend-email"
               type="email"
               value={email}
-              onChange={(e) => onEmailChange(e.target.value)}
+              readOnly
               placeholder={tAuth("emailPlaceholder")}
               dir="ltr"
               required
@@ -243,6 +279,37 @@ function useVerifyTokenState(token: string) {
   return { status, tokenError };
 }
 
+function useVerifyIntentState(
+  token: string,
+  email: string,
+  exp: string,
+  sig: string,
+): "checking" | "valid" | "invalid" {
+  const shouldCheck = !token && isValidVerifyEmailParam(email) && Boolean(exp && sig);
+  const [intentStatus, setIntentStatus] = useState<"checking" | "valid" | "invalid">(() =>
+    shouldCheck ? "checking" : "invalid",
+  );
+
+  useEffect(() => {
+    if (!shouldCheck) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    void verifyEmailIntentSafe(email, exp, sig).then((valid) => {
+      if (!cancelled) {
+        setIntentStatus(valid ? "valid" : "invalid");
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldCheck, email, exp, sig]);
+
+  return shouldCheck ? intentStatus : "invalid";
+}
+
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
   const tAuth = useTranslations("auth");
@@ -252,12 +319,14 @@ function VerifyEmailContent() {
   const token = searchParams.get("token")?.trim() ?? "";
   const safeRedirect = getSafeAuthContinuationRedirect(searchParams.get("redirect"));
   const initialEmail = searchParams.get("email")?.trim() ?? "";
+  const intentExp = searchParams.get("exp")?.trim() ?? "";
+  const intentSig = searchParams.get("sig")?.trim() ?? "";
   const rawQuery = searchParams.toString();
   const search = rawQuery ? `?${rawQuery}` : "";
 
   const { status, tokenError } = useVerifyTokenState(token);
+  const intentStatus = useVerifyIntentState(token, initialEmail, intentExp, intentSig);
   const [resendError, setResendError] = useState<unknown>(null);
-  const [customResendEmail, setCustomResendEmail] = useState<string | null>(null);
   const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
@@ -265,11 +334,12 @@ function VerifyEmailContent() {
   const view = deriveVerifyEmailViewModel({
     token,
     initialEmail,
+    intentStatus,
     safeRedirect,
     search,
     status,
     tokenError,
-    customResendEmail,
+    customResendEmail: null,
     isAuthenticated: auth.isAuthenticated,
     authLoading: auth.isLoading,
     mfaSetupRequired: auth.mfaSetupRequired,
@@ -292,7 +362,10 @@ function VerifyEmailContent() {
     setResent(false);
     setResending(true);
 
-    const result = await resendVerificationEmailSafe(cleanedEmail, safeRedirect);
+    const result = await resendVerificationEmailSafe(cleanedEmail, safeRedirect, {
+      exp: intentExp,
+      sig: intentSig,
+    });
     setResending(false);
 
     if (result.error) {
@@ -304,7 +377,9 @@ function VerifyEmailContent() {
 
   async function handleSignOutToVerify() {
     setSigningOut(true);
-    await auth.logout(buildVerifyReturnPath(initialEmail, safeRedirect));
+    await auth.logout(
+      buildVerifyReturnPath(initialEmail, safeRedirect, { exp: intentExp, sig: intentSig }),
+    );
   }
 
   switch (view.kind) {
@@ -338,6 +413,14 @@ function VerifyEmailContent() {
       );
     case "success":
       return <VerifySuccessCard loginHref={view.loginHref} />;
+    case "missing_params":
+      return (
+        <VerifyMissingParamsCard
+          isError={view.isError}
+          error={tokenError}
+          loginHref={view.loginHref}
+        />
+      );
     case "resend":
       return (
         <VerifyResendCard
@@ -347,7 +430,6 @@ function VerifyEmailContent() {
           resending={resending}
           email={view.email}
           loginHref={view.loginHref}
-          onEmailChange={setCustomResendEmail}
           onSubmit={handleResend}
         />
       );

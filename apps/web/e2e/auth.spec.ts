@@ -264,8 +264,9 @@ test.describe("Web Authentication Flow (Better Auth 1.7.27)", () => {
     await page.waitForURL(new RegExp(`/invite\\?token=${ownerInviteId}`), { timeout: 10000 });
     await page.getByRole("button", { name: "Accepter l'invitation" }).click();
 
-    // Admin lacks MFA -> routed to /2fa/setup
-    await page.waitForURL(/.*\/2fa\/setup.*/, { timeout: 15000 });
+    // Admin without MFA is NOT blocked -> lands directly in workspace; can optionally enable 2FA
+    await page.waitForURL(/.*\/(inbox|onboarding).*/, { timeout: 15000 });
+    await page.goto("/2fa/setup");
     await page.locator("#mfa-setup-password").fill(password);
     await page.getByRole("button", { name: "Générer la clé" }).click();
 
@@ -310,6 +311,15 @@ test.describe("Web Authentication Flow (Better Auth 1.7.27)", () => {
     await expect.poll(() => page.url()).not.toContain("password=");
     await expect(page.getByLabel("Adresse e-mail")).toHaveValue("sanitized_user@example.com");
     await expect(page.getByLabel("Mot de passe")).toHaveValue("");
+
+    // /verify-email with empty or unsigned arbitrary email param must not render resend form
+    await page.goto('/verify-email?email=""');
+    await expect(page.locator("#resend-email")).toHaveCount(0);
+    await expect(page.getByText("Lien de vérification requis")).toBeVisible();
+
+    await page.goto("/verify-email?email=temp_probe@tempmail.com");
+    await expect(page.locator("#resend-email")).toHaveCount(0);
+    await expect(page.getByText("Lien de vérification requis")).toBeVisible();
 
     await page.goto("/forgot-password");
     await page.locator("#forgot-email").fill(repEmail);

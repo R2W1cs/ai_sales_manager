@@ -52,17 +52,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [applySession, refetch]);
 
   async function login(credentials: LoginRequest): Promise<LoginResult> {
-    const result = await authClient.signIn.email({
-      email: credentials.email.trim(),
-      password: credentials.password,
-    });
+    let verifyIntent: { exp: string; sig: string } | undefined;
+    const result = await authClient.signIn.email(
+      {
+        email: credentials.email.trim(),
+        password: credentials.password,
+      },
+      {
+        onError(ctx) {
+          const exp = ctx.response?.headers?.get("x-verify-email-exp") ?? "";
+          const sig = ctx.response?.headers?.get("x-verify-email-sig") ?? "";
+          if (exp && sig) {
+            verifyIntent = { exp, sig };
+          }
+        },
+      },
+    );
 
     if (result.error) {
-      throw new ApiClientError(
+      const err = new ApiClientError(
         result.error.status ?? 401,
         result.error.code ?? "unauthorized",
         result.error.message ?? "Invalid email or password",
-      );
+      ) as ApiClientError & { verifyIntent?: { exp: string; sig: string } };
+      if (verifyIntent) {
+        err.verifyIntent = verifyIntent;
+      }
+      throw err;
     }
 
     const data = result.data as { twoFactorRedirect?: boolean } | null;

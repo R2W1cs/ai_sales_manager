@@ -641,14 +641,13 @@ describe("Better Auth 1.7.27 Release Gates (Real HTTP + PostgreSQL + Redis + Soc
       200,
     );
 
-    // Unenrolled owner must be blocked (403 mfa_setup_required) from privileged workspace routes
+    // Unenrolled owner is NOT blocked (2FA is recommended for workspace admins, not mandatory)
     const preMfaRes = await httpJson(`/api/v1/businesses/${businessId}/members`, {
       method: "GET",
       jar: browser1,
       headers: { "x-business-id": businessId },
     });
-    assert.equal(preMfaRes.status, 403);
-    assert.equal((preMfaRes.data.error as { code?: string })?.code, "mfa_setup_required");
+    assert.equal(preMfaRes.status, 200);
 
     // Browser 2 enables & confirms TOTP
     const enableRes = await httpJson("/api/auth/two-factor/enable", {
@@ -1367,6 +1366,20 @@ describe("Better Auth 1.7.27 Release Gates (Real HTTP + PostgreSQL + Redis + Soc
       ).status,
       200,
     );
+
+    // Unauthenticated /send-verification-email without signed intent & /verify-email-intent tamper checks
+    const forgedResendRes = await httpJson("/api/auth/send-verification-email", {
+      body: { email: "temp_probe@tempmail.com" },
+    });
+    assert.equal(forgedResendRes.status, 403);
+    assert.equal((forgedResendRes.data as { code?: string }).code, "INVALID_VERIFY_INTENT");
+
+    const badIntentRes = await httpJson(
+      "/api/auth/verify-email-intent?email=temp_probe@tempmail.com&exp=9999999999999&sig=forged",
+      { method: "GET" },
+    );
+    assert.equal(badIntentRes.status, 200);
+    assert.equal(badIntentRes.data.valid, false);
 
     // 2. Disabled Better Auth routes return 404
     assert.equal(
