@@ -199,7 +199,9 @@
     "layoutTitle": "المصادقة | AI Sales Agent",
     "layoutDescription": "منصة إدارة المبيعات وأتمتتها بالذكاء الاصطناعي",
     "twoFactorQrLabel": "رمز QR لتطبيق المصادقة",
-    "accountSecurity": "أمان الحساب"
+    "accountSecurity": "أمان الحساب",
+    "verifyEmailMissingTitle": "رابط التحقق مطلوب",
+    "verifyEmailMissingDesc": "افتح رابط التحقق المرسل إلى بريدك الإلكتروني أو سجّل الدخول لطلب رابط جديد."
   },
   "roles": {
     "owner": "المالك",
@@ -1055,6 +1057,7 @@
     "securityMfaDesc": "احمِ حسابك بتطبيق المصادقة وأنشئ رموز استرداد جديدة للاستخدام لمرة واحدة.",
     "securityMfaStatusEnabled": "المصادقة الثنائية مفعّلة",
     "securityMfaStatusDisabled": "المصادقة الثنائية غير مفعّلة",
+    "securityMfaRecommendedBadge": "موصى بها",
     "securityMfaSetupAction": "إعداد المصادقة الثنائية",
     "securityRegenerateBackupCodesDesc": "أكّد كلمة مرورك لاستبدال رموز الاسترداد القديمة برموز جديدة.",
     "securityRegenerateBackupCodesButton": "إعادة إنشاء رموز الاسترداد",

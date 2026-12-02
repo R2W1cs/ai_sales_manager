@@ -424,10 +424,12 @@ function TwoFactorBackupCodesCard({
         </div>
         <span
           className={`w-fit rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-            twoFactorEnabled ? "bg-success/10 text-success" : "bg-muted text-muted-foreground"
+            twoFactorEnabled ? "bg-success/10 text-success" : "bg-primary/10 text-primary"
           }`}
         >
-          {twoFactorEnabled ? t("securityMfaStatusEnabled") : t("securityMfaStatusDisabled")}
+          {twoFactorEnabled
+            ? t("securityMfaStatusEnabled")
+            : `${t("securityMfaStatusDisabled")} · ${t("securityMfaRecommendedBadge")}`}
         </span>
       </CardHeader>
       <CardContent className="space-y-4">

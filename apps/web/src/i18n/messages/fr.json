@@ -199,7 +199,9 @@
     "layoutTitle": "Authentification | AI Sales Agent",
     "layoutDescription": "Plateforme de gestion et d'automatisation des ventes par IA",
     "twoFactorQrLabel": "Code QR pour application d'authentification",
-    "accountSecurity": "Sécurité du compte"
+    "accountSecurity": "Sécurité du compte",
+    "verifyEmailMissingTitle": "Lien de vérification requis",
+    "verifyEmailMissingDesc": "Ouvrez le lien reçu par e-mail ou connectez-vous pour demander un nouvel e-mail de vérification."
   },
   "roles": {
     "owner": "Propriétaire",
@@ -1055,6 +1057,7 @@
     "securityMfaDesc": "Protégez votre compte avec une application TOTP et générez de nouveaux codes de secours à usage unique.",
     "securityMfaStatusEnabled": "2FA activée",
     "securityMfaStatusDisabled": "2FA non activée",
+    "securityMfaRecommendedBadge": "Recommandée",
     "securityMfaSetupAction": "Configurer la 2FA",
     "securityRegenerateBackupCodesDesc": "Confirmez votre mot de passe pour remplacer vos anciens codes de secours par de nouveaux.",
     "securityRegenerateBackupCodesButton": "Régénérer les codes de secours",

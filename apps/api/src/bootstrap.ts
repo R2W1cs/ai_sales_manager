@@ -39,10 +39,17 @@ export const CORS_ALLOWED_HEADERS = [
   "X-Invitation-Id",
   "Idempotency-Key",
   "X-Request-Id",
+  "X-Verify-Email-Exp",
+  "X-Verify-Email-Sig",
 ];
 
 /** Response headers the browser client is allowed to read. */
-export const CORS_EXPOSED_HEADERS = ["X-Request-Id", "Retry-After"];
+export const CORS_EXPOSED_HEADERS = [
+  "X-Request-Id",
+  "Retry-After",
+  "X-Verify-Email-Exp",
+  "X-Verify-Email-Sig",
+];
 
 /**
  * Explicit CORS origin allowlist (13 §2.1, 17 §10).

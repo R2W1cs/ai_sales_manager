@@ -31,6 +31,7 @@ export class PlatformAdminGuard implements CanActivate {
       session: { mfaVerified },
       twoFactorEnabled: Boolean(user.twoFactorEnabled),
       enforceAlways: true,
+      requireEnrollment: true,
       enrollmentMessage: "Two-factor authentication enrollment is required for platform operators.",
       challengeMessage: "A verified two-factor session is required for platform operator access.",
     });

@@ -309,6 +309,38 @@ async function handleMfaEnrollmentAfter(ctx: AuthAfterContext): Promise<void> {
   }
 }
 
+const VERIFY_EMAIL_INTENT_MAX_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function signVerifyEmailIntent(
+  email: string,
+  ttlMs = 30 * 60 * 1000,
+): { exp: string; sig: string } {
+  const normalized = email.toLowerCase().trim();
+  const exp = String(Date.now() + ttlMs);
+  const sig = createHmac("sha256", secret)
+    .update(`verify-email-intent:${normalized}:${exp}`)
+    .digest("base64url");
+  return { exp, sig };
+}
+
+export function verifyVerifyEmailIntent(email: string, exp: string, sig: string): boolean {
+  const normalized = email.toLowerCase().trim();
+  if (!normalized || !exp || !sig) {
+    return false;
+  }
+  const expMs = Number(exp);
+  const now = Date.now();
+  if (!Number.isFinite(expMs) || expMs < now || expMs - now > VERIFY_EMAIL_INTENT_MAX_TTL_MS) {
+    return false;
+  }
+  const expected = createHmac("sha256", secret)
+    .update(`verify-email-intent:${normalized}:${exp}`)
+    .digest("base64url");
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expected);
+  return sigBuf.length === expectedBuf.length && timingSafeEqual(sigBuf, expectedBuf);
+}
+
 const MFA_VERIFY_PATHS = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
 
 export const auth = betterAuth({
@@ -625,9 +657,44 @@ export const auth = betterAuth({
           (ctx.body as Record<string, unknown>).trustDevice = false;
         }
       }
+
+      // 5. Gate unauthenticated /send-verification-email behind a valid signed intent.
+      if (ctx.path === "/send-verification-email") {
+        const headers = ctx.headers ?? ctx.request?.headers;
+        const activeSession =
+          ctx.context.session ??
+          (headers ? await auth.api.getSession({ headers }).catch(() => null) : null);
+        if (!activeSession?.user?.id) {
+          const bodyEmail =
+            typeof (ctx.body as { email?: unknown } | undefined)?.email === "string"
+              ? (ctx.body as { email: string }).email.trim()
+              : "";
+          const rawExp = headers?.get("x-verify-email-exp") ?? "";
+          const rawSig = headers?.get("x-verify-email-sig") ?? "";
+          if (!verifyVerifyEmailIntent(bodyEmail, rawExp, rawSig)) {
+            throw new APIError("FORBIDDEN", {
+              code: "INVALID_VERIFY_INTENT",
+              message: "A valid verification intent is required.",
+            });
+          }
+        }
+      }
     }),
     after: createAuthMiddleware(async (ctx) => {
       if (ctx.context.returned instanceof APIError || ctx.context.returned instanceof Error) {
+        if (
+          ctx.path === "/sign-in/email" &&
+          ctx.context.returned instanceof APIError &&
+          (ctx.context.returned.body as { code?: unknown } | undefined)?.code ===
+            "EMAIL_NOT_VERIFIED"
+        ) {
+          const bodyEmail = (ctx.body as { email?: unknown } | undefined)?.email;
+          if (typeof bodyEmail === "string" && bodyEmail.trim()) {
+            const { exp, sig } = signVerifyEmailIntent(bodyEmail);
+            ctx.setHeader("x-verify-email-exp", exp);
+            ctx.setHeader("x-verify-email-sig", sig);
+          }
+        }
         return;
       }
 
@@ -637,9 +704,21 @@ export const auth = betterAuth({
       }
 
       if (ctx.path === "/sign-up/email") {
-        const returnedUser = (ctx.context.returned as { user?: { id?: string } } | undefined)?.user;
+        const returnedUser = (
+          ctx.context.returned as { user?: { id?: string; email?: string } } | undefined
+        )?.user;
         if (returnedUser?.id) {
           logger.info({ event: "auth.signup", userId: returnedUser.id }, "Invited user signed up");
+          const intentEmail =
+            returnedUser.email ??
+            (typeof (ctx.body as { email?: unknown } | undefined)?.email === "string"
+              ? (ctx.body as { email: string }).email
+              : "");
+          if (intentEmail.trim()) {
+            const { exp, sig } = signVerifyEmailIntent(intentEmail);
+            ctx.setHeader("x-verify-email-exp", exp);
+            ctx.setHeader("x-verify-email-sig", sig);
+          }
         }
         return;
       }
