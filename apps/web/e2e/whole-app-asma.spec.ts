@@ -1,7 +1,7 @@
 import { execSync } from "node:child_process";
 
 import { test, expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Browser, BrowserContextOptions, Page } from "@playwright/test";
 
 /**
  * Whole-app smoke under Asma’s seeded testing account (BL-X3).
@@ -16,6 +16,16 @@ const ASMA = {
   password: "Password123!",
   name: "Asma Testing",
 };
+
+const ASMA_SURFACES: ReadonlyArray<readonly [name: string, path: string, urlPattern: RegExp]> = [
+  ["2. Inbox surface loads for Asma", "/inbox", /inbox/],
+  ["3. Pipeline / orders surface loads for Asma", "/pipeline", /pipeline|orders/],
+  ["4. Catalog surface loads for Asma", "/catalog", /catalog/],
+  ["5. Playground surface loads for Asma", "/playground", /playground/],
+  ["6. Analytics surface loads for Asma", "/analytics", /analytics/],
+];
+
+type StorageState = BrowserContextOptions["storageState"];
 
 function clearAuthRateLimits(email?: string) {
   try {
@@ -44,7 +54,7 @@ async function loginAsAsma(page: Page): Promise<boolean> {
 
   const loginResponsePromise = page
     .waitForResponse(
-      (res) => res.url().includes("/api/v1/auth/login") && res.request().method() === "POST",
+      (res) => res.url().includes("/api/auth/sign-in/email") && res.request().method() === "POST",
       { timeout: 15_000 },
     )
     .catch(() => null);
@@ -64,8 +74,24 @@ async function loginAsAsma(page: Page): Promise<boolean> {
   return !page.url().includes("/login");
 }
 
+async function withAsmaPage(
+  browser: Browser,
+  storageState: StorageState,
+  fn: (page: Page) => Promise<void>,
+): Promise<void> {
+  const context = await browser.newContext({ storageState });
+  const page = await context.newPage();
+  try {
+    await fn(page);
+  } finally {
+    await context.close();
+  }
+}
+
 test.describe("Whole-app smoke — Asma testing account", () => {
-  test.beforeAll(async () => {
+  let asmaStorageState: StorageState | null = null;
+
+  test.beforeAll(async ({ browser }) => {
     clearAuthRateLimits(ASMA.email);
     for (let i = 0; i < 40; i++) {
       try {
@@ -76,55 +102,32 @@ test.describe("Whole-app smoke — Asma testing account", () => {
       }
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
+
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    try {
+      const ok = await loginAsAsma(page);
+      if (ok) {
+        asmaStorageState = await context.storageState();
+      }
+    } finally {
+      await context.close();
+    }
   });
 
-  test.beforeEach(() => {
-    clearAuthRateLimits(ASMA.email);
+  test("1. Asma can sign in to the seeded workspace", () => {
+    test.skip(!asmaStorageState, "Seed user asma@example.com not available — run pnpm db:seed");
+    expect(asmaStorageState).toBeTruthy();
   });
 
-  test("1. Asma can sign in to the seeded workspace", async ({ page }) => {
-    const ok = await loginAsAsma(page);
-    test.skip(!ok, "Seed user asma@example.com not available — run pnpm db:seed");
-    await expect(page).not.toHaveURL(/\/login/);
-  });
-
-  test("2. Inbox surface loads for Asma", async ({ page }) => {
-    const ok = await loginAsAsma(page);
-    test.skip(!ok, "Seed user asma@example.com not available — run pnpm db:seed");
-    await page.goto("/inbox");
-    await expect(page).toHaveURL(/inbox/);
-    await expect(page.locator("body")).toBeVisible();
-  });
-
-  test("3. Pipeline / orders surface loads for Asma", async ({ page }) => {
-    const ok = await loginAsAsma(page);
-    test.skip(!ok, "Seed user asma@example.com not available — run pnpm db:seed");
-    await page.goto("/pipeline");
-    await expect(page).toHaveURL(/pipeline|orders/);
-    await expect(page.locator("body")).toBeVisible();
-  });
-
-  test("4. Catalog surface loads for Asma", async ({ page }) => {
-    const ok = await loginAsAsma(page);
-    test.skip(!ok, "Seed user asma@example.com not available — run pnpm db:seed");
-    await page.goto("/catalog");
-    await expect(page).toHaveURL(/catalog/);
-    await expect(page.locator("body")).toBeVisible();
-  });
-
-  test("5. Playground surface loads for Asma", async ({ page }) => {
-    const ok = await loginAsAsma(page);
-    test.skip(!ok, "Seed user asma@example.com not available — run pnpm db:seed");
-    await page.goto("/playground");
-    await expect(page).toHaveURL(/playground/);
-    await expect(page.locator("body")).toBeVisible();
-  });
-
-  test("6. Analytics surface loads for Asma", async ({ page }) => {
-    const ok = await loginAsAsma(page);
-    test.skip(!ok, "Seed user asma@example.com not available — run pnpm db:seed");
-    await page.goto("/analytics");
-    await expect(page).toHaveURL(/analytics/);
-    await expect(page.locator("body")).toBeVisible();
-  });
+  for (const [title, path, urlPattern] of ASMA_SURFACES) {
+    test(title, async ({ browser }) => {
+      test.skip(!asmaStorageState, "Seed user asma@example.com not available — run pnpm db:seed");
+      await withAsmaPage(browser, asmaStorageState!, async (page) => {
+        await page.goto(path);
+        await expect(page).toHaveURL(urlPattern);
+        await expect(page.locator("body")).toBeVisible();
+      });
+    });
+  }
 });

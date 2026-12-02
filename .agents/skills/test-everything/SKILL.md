@@ -94,7 +94,7 @@ The workflow runs 8 deterministic gates sequentially, stopping early if any gate
 - **Note**: If dev servers are not currently running, Gate 6 logs an advisory notice without hard-blocking non-daemon environments.
 
 ### Gate 7: Playwright Browser End-to-End Tests
-- **Tool**: `npx playwright test --project=chromium --workers=1`
+- **Tool**: `npx playwright test --project=chromium` (auto-parallelized up to 4 workers locally; pass `--workers=1` to serialize)
 - **Test Suites**:
   - `apps/web/e2e/inbox.spec.ts`: 3-pane command center, takeover/resume toggle, draft approval & manual reply dismissal, error rollbacks, AI suggestion drawer, order confirmation/cancellation, internal commercial notes.
   - `apps/web/e2e/auth.spec.ts`: Register validation & password meter, successful signup & HttpOnly cookies, zero localStorage token leak invariant, duplicate email conflict, URL password sanitization, valid login & session restoration, invite token error boundaries, logout cookie clearing.
@@ -124,7 +124,7 @@ When working on any GitHub Project #1 issue via `exec-backlog`, replace manual s
 ### Issue: Playwright E2E fails with `401` or database conflict
 - **Root Cause**: Playwright workers running in parallel can create race conditions on shared test users or rate limit keys.
 - **Remediation**:
-  Always ensure `--workers=1` is specified (already the default in `test-everything.mjs` and `pnpm test:e2e`).
+  Pass `--workers=1` (`pnpm test:everything --workers 1`) to serialize E2E execution if needed.
   Clear rate limit keys if testing repeated rapid logins:
   ```bash
   docker exec ai-sales-redis redis-cli del rate_limit:auth:ip:127.0.0.1
