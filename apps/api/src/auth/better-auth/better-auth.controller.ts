@@ -1,8 +1,8 @@
-import { All, Controller, Req, Res, UseGuards } from "@nestjs/common";
+import { All, Controller, Get, Query, Req, Res, UseGuards } from "@nestjs/common";
 
 import type { HttpReply, HttpRequest } from "../../platform/core/http";
 import { AuthThrottlerGuard } from "../guards/auth-throttler.guard";
-import { auth } from "./better-auth";
+import { auth, verifyVerifyEmailIntent } from "./better-auth";
 import { toFastifyHandler } from "./fastify-adapter";
 
 /**
@@ -19,6 +19,17 @@ import { toFastifyHandler } from "./fastify-adapter";
 @UseGuards(AuthThrottlerGuard)
 export class BetterAuthController {
   private readonly handler = toFastifyHandler(auth.handler);
+
+  @Get("verify-email-intent")
+  verifyEmailIntent(
+    @Query("email") email?: string,
+    @Query("exp") exp?: string,
+    @Query("sig") sig?: string,
+  ): { valid: boolean } {
+    return {
+      valid: verifyVerifyEmailIntent(email ?? "", exp ?? "", sig ?? ""),
+    };
+  }
 
   @All("*")
   async handleBetterAuth(@Req() req: HttpRequest, @Res() res: HttpReply): Promise<void> {

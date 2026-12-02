@@ -263,7 +263,7 @@ test.describe("Operator Client Provisioning & Onboarding Console", () => {
     await expect(page.getByText("corrected@maisonjasmin.tn").first()).toBeVisible();
   });
 
-  test("Owner accepting invite activates workspace and routes to /2fa/setup?redirect=%2Fonboarding", async ({
+  test("Owner accepting invite activates workspace and routes to /onboarding without mandatory 2FA", async ({
     page,
   }) => {
     const businessId = "44444444-4444-4444-8444-444444444444";
@@ -316,7 +316,7 @@ test.describe("Operator Client Provisioning & Onboarding Console", () => {
               ]
             : [],
           mfaVerified: false,
-          mfaSetupRequired: accepted,
+          mfaSetupRequired: false,
           mfaChallengeRequired: false,
           tokenType: "Bearer",
           expiresIn: 900,
@@ -337,7 +337,7 @@ test.describe("Operator Client Provisioning & Onboarding Console", () => {
     await expect(page.getByText("owner@maisonjasmin.tn")).toBeVisible();
 
     await page.getByRole("button", { name: "Accepter l'invitation" }).click();
-    await expect(page).toHaveURL(`/2fa/setup?redirect=${encodeURIComponent("/onboarding")}`);
+    await expect(page).toHaveURL("/onboarding");
     const activeBiz = await page.evaluate(() => window.localStorage.getItem("active_business_id"));
     expect(activeBiz).toBe(businessId);
   });

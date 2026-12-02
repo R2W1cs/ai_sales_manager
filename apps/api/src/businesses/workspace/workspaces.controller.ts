@@ -15,7 +15,7 @@ import type { MembershipDto, SessionDto } from "@app/shared";
 import { AuthThrottlerGuard, findAuthUserById, requireBetterAuthSession } from "../../auth";
 import { prisma } from "../../lib/prisma";
 import type { HttpRequest } from "../../platform/core/http";
-import { isPrivilegedRole, isRoleName } from "../../platform/security/permissions";
+import { isRoleName } from "../../platform/security/permissions";
 import { MembersService } from "../members/members.service";
 
 @Controller("api/v1")
@@ -75,12 +75,9 @@ export class WorkspacesController {
 
     const sessionObj = session.session as Record<string, unknown>;
     const mfaVerified = Boolean(sessionObj.mfaVerified);
-    const hasPrivilegedRole =
-      userRecord.platform_admin || memberships.some((m) => isPrivilegedRole(m.role));
 
-    const mfaSetupRequired = hasPrivilegedRole && !userRecord.twoFactorEnabled;
-    const mfaChallengeRequired =
-      hasPrivilegedRole && Boolean(userRecord.twoFactorEnabled) && !mfaVerified;
+    const mfaSetupRequired = Boolean(userRecord.platform_admin) && !userRecord.twoFactorEnabled;
+    const mfaChallengeRequired = Boolean(userRecord.twoFactorEnabled) && !mfaVerified;
 
     return {
       user: {

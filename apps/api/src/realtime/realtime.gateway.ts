@@ -20,6 +20,7 @@ import {
   AUTH_REVOCATION_CHANNEL,
   type AuthRevocationEvent,
   findAuthSessionById,
+  findAuthUserById,
   publishAuthRevocation,
   registerLocalRevocationListener,
   resolveBetterAuthSession,
@@ -218,17 +219,19 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnModuleDestroy 
     expectedRole?: string;
   }): Promise<boolean> {
     let sessionMfaVerified = false;
+    let userTwoFactorEnabled = false;
     if (params.sessionId) {
       const session = await findAuthSessionById(params.sessionId, this.prisma);
       if (!session || session.userId !== params.userId || session.expiresAt <= new Date()) {
         return false;
       }
       sessionMfaVerified = Boolean(session.mfaVerified);
-      if (
-        Boolean(params.expectedRole && isPrivilegedRole(params.expectedRole)) &&
-        !sessionMfaVerified
-      ) {
-        return false;
+      if (!sessionMfaVerified && params.expectedRole && isPrivilegedRole(params.expectedRole)) {
+        const authUser = await findAuthUserById(params.userId, this.prisma);
+        userTwoFactorEnabled = Boolean(authUser?.twoFactorEnabled);
+        if (userTwoFactorEnabled) {
+          return false;
+        }
       }
     }
 
@@ -242,7 +245,13 @@ export class RealtimeGateway implements OnApplicationBootstrap, OnModuleDestroy 
         return false;
       }
       if (params.sessionId && isPrivilegedRole(resolved.roleName) && !sessionMfaVerified) {
-        return false;
+        if (!params.expectedRole) {
+          const authUser = await findAuthUserById(params.userId, this.prisma);
+          userTwoFactorEnabled = Boolean(authUser?.twoFactorEnabled);
+        }
+        if (userTwoFactorEnabled) {
+          return false;
+        }
       }
       return true;
     } catch {

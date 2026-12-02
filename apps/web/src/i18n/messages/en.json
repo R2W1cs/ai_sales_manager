@@ -199,7 +199,9 @@
     "layoutTitle": "Authentication | AI Sales Agent",
     "layoutDescription": "AI sales management and automation platform",
     "twoFactorQrLabel": "QR code for authenticator app",
-    "accountSecurity": "Account security"
+    "accountSecurity": "Account security",
+    "verifyEmailMissingTitle": "Verification link required",
+    "verifyEmailMissingDesc": "Open the verification link from your email or sign in to request a new verification email."
   },
   "roles": {
     "owner": "Owner",
@@ -1055,6 +1057,7 @@
     "securityMfaDesc": "Protect your account with an authenticator app and regenerate one-time backup codes.",
     "securityMfaStatusEnabled": "2FA enabled",
     "securityMfaStatusDisabled": "2FA not enabled",
+    "securityMfaRecommendedBadge": "Recommended",
     "securityMfaSetupAction": "Set up 2FA",
     "securityRegenerateBackupCodesDesc": "Confirm your password to replace existing backup codes with fresh ones.",
     "securityRegenerateBackupCodesButton": "Regenerate backup codes",

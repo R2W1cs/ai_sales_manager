@@ -35,19 +35,55 @@ export function verifyEmailTokenSafe(token: string): Promise<{ error?: unknown }
   return request;
 }
 
+export async function verifyEmailIntentSafe(
+  email: string,
+  exp: string,
+  sig: string,
+): Promise<boolean> {
+  if (!isValidVerifyEmailParam(email) || !exp || !sig) {
+    return false;
+  }
+  try {
+    const params = new URLSearchParams({
+      email: email.trim(),
+      exp,
+      sig,
+    });
+    const res = await fetch(`/api/auth/verify-email-intent?${params.toString()}`, {
+      credentials: "include",
+    });
+    if (!res.ok) {
+      return false;
+    }
+    const data = (await res.json()) as { valid?: boolean };
+    return Boolean(data.valid);
+  } catch {
+    return false;
+  }
+}
+
 export async function resendVerificationEmailSafe(
   email: string,
   safeRedirect: Route | null,
+  intent?: { exp?: string; sig?: string },
 ): Promise<{ error?: unknown }> {
   try {
     const origin = globalThis.location?.origin ?? "";
     const callbackURL = safeRedirect
       ? `${origin}/login?redirect=${encodeURIComponent(safeRedirect)}`
       : `${origin}/login`;
-    const res = await authClient.sendVerificationEmail({
-      email,
-      callbackURL,
-    });
+    const headers: Record<string, string> = {};
+    if (intent?.exp && intent?.sig) {
+      headers["x-verify-email-exp"] = intent.exp;
+      headers["x-verify-email-sig"] = intent.sig;
+    }
+    const res = await authClient.sendVerificationEmail(
+      {
+        email,
+        callbackURL,
+      },
+      Object.keys(headers).length > 0 ? { headers } : undefined,
+    );
 
     if (res.error) {
       return {
@@ -100,10 +136,18 @@ export function getErrorCode(err: unknown): string {
   return "";
 }
 
-export function buildVerifyReturnPath(initialEmail: string, safeRedirect: Route | null): string {
+export function buildVerifyReturnPath(
+  initialEmail: string,
+  safeRedirect: Route | null,
+  intent?: { exp?: string; sig?: string },
+): string {
   const params = new URLSearchParams();
   if (initialEmail) {
     params.set("email", initialEmail);
+  }
+  if (intent?.exp && intent?.sig) {
+    params.set("exp", intent.exp);
+    params.set("sig", intent.sig);
   }
   if (safeRedirect) {
     params.set("redirect", safeRedirect);
@@ -112,17 +156,26 @@ export function buildVerifyReturnPath(initialEmail: string, safeRedirect: Route 
   return qs ? `/verify-email?${qs}` : "/verify-email";
 }
 
+const EMAIL_PARAM_PATTERN = /^[^\s@"]+@[^\s@"]+\.[^\s@"]+$/;
+
+export function isValidVerifyEmailParam(rawEmail: string): boolean {
+  const trimmed = rawEmail.trim();
+  return trimmed.length > 0 && trimmed.length <= 255 && EMAIL_PARAM_PATTERN.test(trimmed);
+}
+
 export type VerifyEmailViewModel =
   | { kind: "verifying" }
   | { kind: "already_verified_token"; actionHref: Route; useContinueLabel: boolean }
   | { kind: "already_verified_session"; actionHref: Route; email: string }
   | { kind: "different_account"; currentEmail: string; targetEmail: string; continueHref: Route }
   | { kind: "success"; loginHref: Route }
+  | { kind: "missing_params"; isError: boolean; loginHref: Route }
   | { kind: "resend"; isError: boolean; email: string; loginHref: Route };
 
 export function deriveVerifyEmailViewModel(params: {
   token: string;
   initialEmail: string;
+  intentStatus?: "checking" | "valid" | "invalid";
   safeRedirect: Route | null;
   search: string;
   status: "verifying" | "success" | "error" | "resend";
@@ -139,7 +192,10 @@ export function deriveVerifyEmailViewModel(params: {
     params.safeRedirect ? `/login?redirect=${encodeURIComponent(params.safeRedirect)}` : "/login"
   ) as Route;
 
-  if (params.status === "verifying" || (!params.token && params.authLoading)) {
+  if (
+    params.status === "verifying" ||
+    (!params.token && (params.authLoading || params.intentStatus === "checking"))
+  ) {
     return { kind: "verifying" };
   }
 
@@ -198,14 +254,18 @@ export function deriveVerifyEmailViewModel(params: {
     return { kind: "success", loginHref };
   }
 
-  const fallbackEmail =
-    params.initialEmail ||
-    (!isDifferentAccount && params.sessionUser ? params.sessionUser.email : "");
+  if (!isValidVerifyEmailParam(params.initialEmail) || params.intentStatus !== "valid") {
+    return {
+      kind: "missing_params",
+      isError: params.status === "error",
+      loginHref,
+    };
+  }
 
   return {
     kind: "resend",
     isError: params.status === "error",
-    email: params.customResendEmail ?? fallbackEmail,
+    email: params.initialEmail.trim(),
     loginHref,
   };
 }
