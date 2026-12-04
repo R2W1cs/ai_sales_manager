@@ -68,7 +68,7 @@ function MobileMenuOverlay({
         <Link
           href={primaryHref}
           onClick={onClose}
-          className="inline-flex items-center justify-center rounded-full bg-foreground px-6 py-3.5 text-base font-medium text-background no-underline"
+          className="inline-flex items-center justify-center rounded-full bg-primary px-6 py-3.5 text-base font-medium text-primary-foreground no-underline"
         >
           {primaryLabel}
         </Link>
@@ -90,7 +90,7 @@ function ScrollCtaPill({ visible, href, label }: ScrollCtaPillProps): React.Reac
       tabIndex={visible ? 0 : -1}
       aria-hidden={!visible}
       className={cn(
-        "fixed inset-s-1/2 bottom-7 z-40 inline-flex -translate-x-1/2 items-center gap-2.5 rounded-full bg-foreground px-6 py-3.5 text-sm font-medium whitespace-nowrap text-background no-underline shadow-lg transition-all duration-300 rtl:translate-x-1/2",
+        "fixed inset-s-1/2 bottom-7 z-40 inline-flex -translate-x-1/2 items-center gap-2.5 rounded-full bg-primary px-6 py-3.5 text-sm font-medium whitespace-nowrap text-primary-foreground no-underline shadow-lg transition-all duration-300 rtl:translate-x-1/2",
         visible
           ? "pointer-events-auto translate-y-0 opacity-100 hover:opacity-90"
           : "pointer-events-none translate-y-20 opacity-0",
@@ -131,8 +131,8 @@ export function MarketingHeader(): React.ReactElement {
     { href: "#compliance", label: t("nav.compliance") },
   ];
 
-  const primaryHref = (isAuthenticated ? workspaceHref : "/register") as Route;
-  const primaryLabel = isAuthenticated ? t("nav.openInbox") : t("nav.register");
+  const primaryHref = (isAuthenticated ? workspaceHref : "/login") as Route;
+  const primaryLabel = isAuthenticated ? t("nav.openInbox") : t("nav.login");
 
   return (
     <>
@@ -175,18 +175,9 @@ export function MarketingHeader(): React.ReactElement {
         <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
           <LanguageSwitcher className="h-9 gap-1.5 rounded-full px-2.5 text-xs font-medium text-foreground/75 hover:bg-foreground/10 hover:text-foreground" />
 
-          {!isAuthenticated ? (
-            <Link
-              href={"/login" as Route}
-              className="hidden items-center rounded-lg px-4 py-2 text-sm font-normal text-foreground/85 no-underline transition-opacity hover:opacity-75 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:inline-flex"
-            >
-              {t("nav.login")}
-            </Link>
-          ) : null}
-
           <Link
             href={primaryHref}
-            className="inline-flex items-center justify-center rounded-full bg-foreground px-4.5 py-2.5 text-xs font-medium whitespace-nowrap text-background no-underline transition-opacity duration-200 hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-5.5 sm:py-3 sm:text-sm"
+            className="inline-flex items-center justify-center rounded-full bg-primary px-4.5 py-2.5 text-xs font-medium whitespace-nowrap text-primary-foreground no-underline transition-opacity duration-200 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-5.5 sm:py-3 sm:text-sm"
           >
             {primaryLabel}
           </Link>
