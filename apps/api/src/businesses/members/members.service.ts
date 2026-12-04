@@ -397,6 +397,7 @@ export class MembersService {
           status: "pending",
           accepted_at: null,
           expiresAt: { gt: new Date() },
+          email: { not: normalizedEmail },
         },
       });
 
@@ -447,14 +448,18 @@ export class MembersService {
       }
 
       const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-      const invitation = await txClient.invitation.upsert({
-        where: {
-          business_id_email: {
-            business_id: businessId,
+      // Rotate invitation credential on re-invite and clear any prior accepted/revoked row
+      // (already verified target email is not an active member of this business) to avoid P2002.
+      if (typeof txClient.invitation.deleteMany === "function") {
+        await txClient.invitation.deleteMany({
+          where: {
+            OR: [{ business_id: businessId }, { organizationId: businessId }],
             email: normalizedEmail,
           },
-        },
-        create: {
+        });
+      }
+      const invitation = await txClient.invitation.create({
+        data: {
           organizationId: businessId,
           business_id: businessId,
           email: normalizedEmail,
@@ -463,16 +468,6 @@ export class MembersService {
           inviterId: invitedByUserId,
           invited_by_user_id: invitedByUserId,
           expiresAt,
-          status: "pending",
-        },
-        update: {
-          organizationId: businessId,
-          role_id: role.id,
-          role: targetRoleName,
-          invited_by_user_id: invitedByUserId,
-          inviterId: invitedByUserId,
-          expiresAt,
-          accepted_at: null,
           status: "pending",
         },
         include: {
@@ -685,11 +680,33 @@ export class MembersService {
       }
 
       const roleName = extractRoleName(invitation.role, invitation.role_rel, "employee");
-      const safeRole: MemberRole = roleName === "admin" ? "admin" : "employee";
+      let safeRole: MemberRole = roleName === "admin" ? "admin" : "employee";
+      if (roleName === "owner") {
+        const inviter = invitation.inviterId
+          ? await txClient.user.findUnique({
+              where: { id: invitation.inviterId },
+              select: { platform_admin: true },
+            })
+          : null;
+        if (!inviter?.platform_admin) {
+          throw new ForbiddenException({
+            error: {
+              code: "forbidden",
+              message: "Owner invitations may only be issued by a platform administrator",
+            },
+          });
+        }
+        safeRole = "owner";
+      }
 
-      const roleRecord = await txClient.role.findFirst({
+      let roleRecord = await txClient.role.findFirst({
         where: { name: safeRole, business_id: null },
       });
+      if (!roleRecord && safeRole === "owner") {
+        roleRecord = await txClient.role.create({
+          data: { name: "owner" },
+        });
+      }
 
       const now = new Date();
       await txClient.invitation.update({
@@ -738,6 +755,25 @@ export class MembersService {
         });
       }
 
+      if (this.auditService) {
+        await this.auditService.record(
+          {
+            business_id: targetBusinessId,
+            actor_user_id: params.userId,
+            action: "member.invite.accept",
+            entity_type: "invitation",
+            entity_id: invitation.id,
+            payload: {
+              after: {
+                role: safeRole,
+                invitationId: invitation.id,
+              },
+            },
+          },
+          txClient,
+        );
+      }
+
       if (params.sessionId) {
         await updateAuthSessionActiveOrganization(params.sessionId, targetBusinessId, txClient);
       }
@@ -779,6 +815,25 @@ export class MembersService {
       await txClient.invitation.delete({
         where: { id: inviteId },
       });
+
+      if (this.auditService) {
+        await this.auditService.record(
+          {
+            business_id: businessId,
+            actor_user_id: actorUserId,
+            action: "member.invite.revoke",
+            entity_type: "invitation",
+            entity_id: invitation.id,
+            payload: {
+              before: {
+                email: invitation.email,
+                role: extractRoleName(invitation.role),
+              },
+            },
+          },
+          txClient,
+        );
+      }
     });
   }
 
@@ -875,6 +930,23 @@ export class MembersService {
           },
           data: { role_id: newRole.id },
         });
+
+        if (this.auditService) {
+          await this.auditService.record(
+            {
+              business_id: businessId,
+              actor_user_id: actorUserId,
+              action: "member.role_change",
+              entity_type: "member",
+              entity_id: targetMember.id,
+              payload: {
+                before: { role: targetMember.role },
+                after: { role: dto.role },
+              },
+            },
+            txClient,
+          );
+        }
 
         return {
           id: updatedMember.id,
@@ -1085,6 +1157,16 @@ export class MembersService {
             released_at: new Date(),
           },
         });
+
+        if (typeof txClient.session?.updateMany === "function") {
+          await txClient.session.updateMany({
+            where: {
+              userId: targetUserId,
+              activeOrganizationId: businessId,
+            },
+            data: { activeOrganizationId: null },
+          });
+        }
 
         if (this.auditService) {
           await this.auditService.record(
