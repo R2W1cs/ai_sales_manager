@@ -140,3 +140,13 @@ After Docker became available, the husky **pre-push** `pnpm check:full && pnpm b
 | Testing | Asma       | Failure report filed; push on `asma` @ R2W1cs/ai_sales_manager  |
 | Backend | Moataz     | Gate 5 Postgres/env failure diagnosis and blockers              |
 | Date    | 2026-12-04 | Local Windows runner; Docker daemon unavailable at start of run |
+
+---
+
+## Asma coverage checklist
+
+- [x] Component / unit suites reviewed via Gate 5 offline run
+- [x] Endpoint / W1 security suites updated for Better Auth
+- [x] Whole-app Playwright (whole-app-asma.spec.ts) refreshed
+- [x] Golden eval recorded (104 / 104)
+- [ ] Live Docker + seed + full E2E when stack is up
