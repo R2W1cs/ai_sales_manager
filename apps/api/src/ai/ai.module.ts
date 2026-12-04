@@ -18,6 +18,7 @@ import { IntentClassifierService } from "./intent/intent-classifier.service";
 import { LlmIntentClassifierService } from "./intent/llm-intent-classifier.service";
 import { ObservabilityController } from "./observability/observability.controller";
 import { ObservabilityService } from "./observability/observability.service";
+import { InboundAiProcessor } from "./orchestrator/inbound-ai.processor";
 import { OrchestratorService } from "./orchestrator/orchestrator.service";
 import { PlaygroundController } from "./playground/playground.controller";
 import { PlaygroundService } from "./playground/playground.service";
@@ -54,6 +55,7 @@ import { StockCheckTool } from "./tools/stock-check.tool";
     PolicyLookupTool,
     GuardrailsService,
     OrchestratorService,
+    InboundAiProcessor,
     ReplyModeService,
     ModelFallbackService,
     ReplyCacheService,
@@ -78,6 +80,7 @@ import { StockCheckTool } from "./tools/stock-check.tool";
     PolicyLookupTool,
     GuardrailsService,
     OrchestratorService,
+    InboundAiProcessor,
     ReplyModeService,
     ModelFallbackService,
     ReplyCacheService,
