@@ -1,15 +1,15 @@
 import React from "react";
 
-import { AuthCardShell } from "@/components/auth/auth-card-shell";
+import { AuthLoginShell } from "@/components/auth/auth-login-shell";
 import { GuestGuard } from "@/components/auth/guest-guard";
 import { LoginForm } from "@/components/auth/login-form";
 
 export default function LoginPage() {
   return (
-    <AuthCardShell>
+    <AuthLoginShell>
       <GuestGuard>
         <LoginForm />
       </GuestGuard>
-    </AuthCardShell>
+    </AuthLoginShell>
   );
 }
