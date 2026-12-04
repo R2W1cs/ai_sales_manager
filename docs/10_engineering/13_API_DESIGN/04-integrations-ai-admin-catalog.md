@@ -108,28 +108,16 @@ Image POST returns `{ "id", "url" }` (signed GET). DB stores key/URL, not bytes.
 
 ## 12.5 Website widget & startup operator console
 
-| Method | Path                                                                      | Perm / Auth           | Notes                                                         |
-| ------ | ------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------- |
-| `GET`  | `/api/v1/website-widget`                                                  | `integrations.manage` | Fetch embed script config & public widget key                 |
-| `POST` | `/api/v1/website-widget/rotate`                                           | `integrations.manage` | Rotate public widget key                                      |
-| `GET`  | `/api/v1/public/widget/:publicKey`                                        | Public                | Widget bootstrap metadata (business name, greeting)           |
-| `POST` | `/api/v1/public/widget/:publicKey/messages`                               | Public                | Inbound website widget message (`ConversationSource.website`) |
-| `GET`  | `/api/v1/public/widget/:publicKey/conversations/:conversationId/messages` | Public                | Poll widget conversation messages                             |
-| `GET`  | `/api/v1/platform/overview`                                               | Platform operator     | Cross-tenant overview for `/operator` console                 |
-| `GET`  | `/api/v1/platform/businesses/:id`                                         | Platform operator     | Per-tenant drilldown for `/operator` console                  |
-
----
-
-## 12.5 Website widget & startup operator console
-
-| Method | Path                                                                      | Perm / Auth           | Notes                                                         |
-| ------ | ------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------- |
-| `GET`  | `/api/v1/website-widget`                                                  | `integrations.manage` | Fetch embed script config & public widget key                 |
-| `POST` | `/api/v1/website-widget/rotate`                                           | `integrations.manage` | Rotate public widget key                                      |
-| `GET`  | `/api/v1/public/widget/:publicKey`                                        | Public                | Widget bootstrap metadata (business name, greeting)           |
-| `POST` | `/api/v1/public/widget/:publicKey/messages`                               | Public                | Inbound website widget message (`ConversationSource.website`) |
-| `GET`  | `/api/v1/public/widget/:publicKey/conversations/:conversationId/messages` | Public                | Poll widget conversation messages                             |
-| `GET`  | `/api/v1/platform/overview`                                               | Platform operator     | Cross-tenant overview for `/operator` console                 |
-| `GET`  | `/api/v1/platform/businesses/:id`                                         | Platform operator     | Per-tenant drilldown for `/operator` console                  |
+| Method | Path                                                                      | Perm / Auth           | Notes                                                                    |
+| ------ | ------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------ |
+| `GET`  | `/api/v1/website-widget`                                                  | `integrations.manage` | Fetch embed script config & public widget key                            |
+| `POST` | `/api/v1/website-widget/rotate`                                           | `integrations.manage` | Rotate public widget key                                                 |
+| `GET`  | `/api/v1/public/widget/:publicKey`                                        | Public                | Widget bootstrap metadata (business name, greeting)                      |
+| `POST` | `/api/v1/public/widget/:publicKey/messages`                               | Public                | Inbound website widget message (`ConversationSource.website`)            |
+| `GET`  | `/api/v1/public/widget/:publicKey/conversations/:conversationId/messages` | Public                | Poll widget conversation messages                                        |
+| `GET`  | `/api/v1/platform/overview`                                               | Platform operator     | Cross-tenant overview for `/operator` console                            |
+| `POST` | `/api/v1/platform/businesses`                                             | Platform operator     | Provision pilot store, subscription, starter AI/rules & owner invitation |
+| `GET`  | `/api/v1/platform/businesses/:id`                                         | Platform operator     | Per-tenant drilldown (onboarding & pending invites) for `/operator`      |
+| `POST` | `/api/v1/platform/businesses/:id/owner-invitation`                        | Platform operator     | Reissue or update pending owner invitation while 0 active owners exist   |
 
 ---

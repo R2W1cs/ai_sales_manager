@@ -30,6 +30,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/hooks/use-auth";
+import { rememberActiveBusiness } from "@/lib/active-business";
 import { ApiClientError } from "@/lib/api-client";
 import { authClient } from "@/lib/auth-client";
 import type { SessionDto, UserDto } from "@app/shared";
@@ -47,11 +48,20 @@ type InviteSignUpFormData = z.infer<ReturnType<typeof createInviteSignUpSchema>>
 async function resendVerificationEmailForInvite(
   email: string,
   invitePath: string,
+  intent?: { exp: string; sig: string } | null,
 ): Promise<{ error?: unknown }> {
   try {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const callbackURL = `${origin}/login?redirect=${encodeURIComponent(invitePath)}`;
-    const res = await authClient.sendVerificationEmail({ email, callbackURL });
+    const headers: Record<string, string> = {};
+    if (intent?.exp && intent?.sig) {
+      headers["x-verify-email-exp"] = intent.exp;
+      headers["x-verify-email-sig"] = intent.sig;
+    }
+    const res = await authClient.sendVerificationEmail(
+      { email, callbackURL },
+      Object.keys(headers).length > 0 ? { headers } : undefined,
+    );
     if (res.error) {
       return {
         error: new ApiClientError(
@@ -73,15 +83,23 @@ async function acceptInviteSafe(
   onRefresh: () => Promise<SessionDto | null>,
 ): Promise<{ nextRoute?: Route; error?: unknown }> {
   try {
-    await onAcceptInvite(token);
+    const accepted = await onAcceptInvite(token);
+    if (typeof window !== "undefined" && accepted?.businessId) {
+      rememberActiveBusiness(accepted.businessId);
+    }
+    const postAcceptRoute = accepted?.role === "owner" ? "/onboarding" : "/inbox";
     const refreshed = await onRefresh();
     if (refreshed?.mfaSetupRequired) {
-      return { nextRoute: "/2fa/setup" as Route };
+      return {
+        nextRoute: `/2fa/setup?redirect=${encodeURIComponent(postAcceptRoute)}` as Route,
+      };
     }
     if (refreshed?.mfaChallengeRequired) {
-      return { nextRoute: "/2fa" as Route };
+      return {
+        nextRoute: `/2fa?redirect=${encodeURIComponent(postAcceptRoute)}` as Route,
+      };
     }
-    return { nextRoute: "/inbox" as Route };
+    return { nextRoute: postAcceptRoute as Route };
   } catch (err) {
     return { error: err };
   }
@@ -91,11 +109,12 @@ async function signUpWithInviteSafe(
   token: string,
   invitePath: string,
   data: InviteSignUpFormData,
-): Promise<{ email?: string; error?: unknown }> {
+): Promise<{ email?: string; intent?: { exp: string; sig: string }; error?: unknown }> {
   try {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const normalizedEmail = data.email.trim();
     const callbackURL = `${origin}/login?redirect=${encodeURIComponent(invitePath)}`;
+    let intent: { exp: string; sig: string } | undefined;
     const res = await authClient.signUp.email(
       {
         email: normalizedEmail,
@@ -106,6 +125,13 @@ async function signUpWithInviteSafe(
       {
         headers: {
           "x-invitation-id": token,
+        },
+        onSuccess(ctx) {
+          const exp = ctx.response?.headers?.get("x-verify-email-exp") ?? "";
+          const sig = ctx.response?.headers?.get("x-verify-email-sig") ?? "";
+          if (exp && sig) {
+            intent = { exp, sig };
+          }
         },
       },
     );
@@ -120,7 +146,7 @@ async function signUpWithInviteSafe(
       };
     }
 
-    return { email: normalizedEmail };
+    return { email: normalizedEmail, intent };
   } catch (err) {
     return { error: err };
   }
@@ -306,10 +332,12 @@ function InviteAcceptAuthenticatedCard({
 
 function InviteVerificationSentCard({
   email,
+  intent,
   invitePath,
   loginHref,
 }: {
   email: string;
+  intent?: { exp: string; sig: string } | null;
   invitePath: string;
   loginHref: Route;
 }) {
@@ -322,7 +350,7 @@ function InviteVerificationSentCard({
     setApiError(null);
     setResending(true);
     setResendSuccess(false);
-    const result = await resendVerificationEmailForInvite(email, invitePath);
+    const result = await resendVerificationEmailForInvite(email, invitePath, intent);
     setResending(false);
     if (result.error) {
       setApiError(result.error);
@@ -388,7 +416,7 @@ function InviteSignUpForm({
   token: string;
   invitePath: string;
   loginHref: Route;
-  onSignedUp: (email: string) => void;
+  onSignedUp: (payload: { email: string; intent?: { exp: string; sig: string } }) => void;
 }) {
   const tAuth = useTranslations("auth");
   const [apiError, setApiError] = useState<unknown>(null);
@@ -412,7 +440,7 @@ function InviteSignUpForm({
       return;
     }
     if (result.email) {
-      onSignedUp(result.email);
+      onSignedUp({ email: result.email, intent: result.intent });
     }
   }
 
@@ -496,7 +524,10 @@ function InviteSignUpForm({
 export function AcceptInviteForm() {
   const { user, isAuthenticated, isLoading, acceptInvite, refreshSession, logout } = useAuth();
   const searchParams = useSearchParams();
-  const [verificationEmailSentTo, setVerificationEmailSentTo] = useState<string | null>(null);
+  const [verificationPending, setVerificationPending] = useState<{
+    email: string;
+    intent?: { exp: string; sig: string };
+  } | null>(null);
 
   const token = searchParams.get("token")?.trim() ?? "";
   const invitePath = token ? `/invite?token=${encodeURIComponent(token)}` : "/invite";
@@ -538,10 +569,11 @@ export function AcceptInviteForm() {
     );
   }
 
-  if (verificationEmailSentTo) {
+  if (verificationPending) {
     return (
       <InviteVerificationSentCard
-        email={verificationEmailSentTo}
+        email={verificationPending.email}
+        intent={verificationPending.intent}
         invitePath={invitePath}
         loginHref={loginHref}
       />
@@ -553,7 +585,7 @@ export function AcceptInviteForm() {
       token={token}
       invitePath={invitePath}
       loginHref={loginHref}
-      onSignedUp={setVerificationEmailSentTo}
+      onSignedUp={setVerificationPending}
     />
   );
 }
