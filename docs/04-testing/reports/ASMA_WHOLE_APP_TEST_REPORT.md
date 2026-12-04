@@ -147,6 +147,12 @@ After Docker became available, the husky **pre-push** `pnpm check:full && pnpm b
 
 - [x] Component / unit suites reviewed via Gate 5 offline run
 - [x] Endpoint / W1 security suites updated for Better Auth
-- [x] Whole-app Playwright (whole-app-asma.spec.ts) refreshed
+- [x] Whole-app Playwright (`whole-app-asma.spec.ts`) refreshed
+- [x] Fixed false catalog path (`/catalog` → `/products`) to match nav + `proxy.ts`
+- [x] Settings surface + logout / session-clear assertions added to BL-X3 suite
 - [x] Golden eval recorded (104 / 104)
 - [ ] Live Docker + seed + full E2E when stack is up
+
+### Defect found during matrix review
+
+`whole-app-asma.spec.ts` previously navigated to `/catalog`, but the merchant catalog route is `/products` (`nav-items.ts`, dashboard `proxy.ts`). That assertion would miss the catalog surface on a seeded stack. Corrected in this Asma testing pass.
