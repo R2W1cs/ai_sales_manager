@@ -12,18 +12,8 @@ import type { z } from "zod";
 import { createLoginSchema } from "@/components/auth/auth-schemas";
 import { ErrorBanner } from "@/components/auth/error-banner";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardBg,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Stack } from "@/components/ui/stack";
 import { useAuth } from "@/hooks/use-auth";
 import { getSafeAuthContinuationRedirect, resolvePostAuthDestination } from "@/lib/safe-redirect";
 
@@ -50,7 +40,6 @@ export function LoginForm() {
     },
   });
 
-  // URL query handling: sanitize any contaminated password queries and pre-fill email if present
   useEffect(() => {
     if (typeof window === "undefined") return;
 
@@ -63,7 +52,6 @@ export function LoginForm() {
         setValue("email", emailParam);
       }
 
-      // If sensitive credentials were leaked into the query string, strip them immediately
       if (hasPasswordParam) {
         url.searchParams.delete("password");
         const newSearch = url.searchParams.toString();
@@ -128,89 +116,97 @@ export function LoginForm() {
   })();
 
   return (
-    <Card className="w-full border border-border shadow-sm">
-      <CardBg />
-      <CardHeader className="space-y-1">
-        <CardTitle className="text-xl font-semibold tracking-tight">{tAuth("login")}</CardTitle>
-        <CardDescription className="text-sm text-muted-foreground">
+    <div className="overflow-hidden rounded-lg border border-border bg-card/95 shadow-[0_24px_64px_-28px_color-mix(in_oklch,var(--primary)_35%,transparent)] backdrop-blur-sm">
+      <div className="border-b border-border/70 bg-muted/25 px-6 py-6 sm:px-7">
+        <p className="mb-2 text-xs font-semibold tracking-[0.12em] text-primary uppercase">
+          {tAuth("loginEyebrow")}
+        </p>
+        <h2 className="text-2xl font-semibold tracking-tight text-foreground">
+          {tAuth("loginTitle")}
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           {tAuth("loginDescription")}
-        </CardDescription>
-      </CardHeader>
+        </p>
+      </div>
 
       <form
         method="post"
         action="#"
+        className="px-6 py-6 sm:px-7 sm:py-7"
         onSubmit={(e) => {
           e.preventDefault();
           handleSubmit(onSubmit)(e);
         }}
       >
-        <CardContent>
-          <Stack direction="column" size="md" className="w-full">
-            {apiError ? <ErrorBanner error={apiError} /> : null}
+        <div className="space-y-5">
+          {apiError ? <ErrorBanner error={apiError} /> : null}
 
-            <Stack direction="column" size="xs" className="w-full">
-              <Label htmlFor="email" className="text-sm font-medium">
-                {tAuth("email")}
-              </Label>
-              <Input
-                id="email"
-                type="email"
-                placeholder={tAuth("emailPlaceholder")}
-                autoComplete="email"
-                {...register("email")}
-              />
-              {errors.email ? (
-                <p className="text-xs text-destructive">{errors.email.message}</p>
-              ) : null}
-            </Stack>
+          <div className="space-y-2">
+            <Label htmlFor="email" className="text-sm font-medium">
+              {tAuth("email")}
+            </Label>
+            <Input
+              id="email"
+              type="email"
+              placeholder={tAuth("emailPlaceholder")}
+              autoComplete="email"
+              className="h-11"
+              {...register("email")}
+            />
+            {errors.email ? (
+              <p className="text-xs text-destructive">{errors.email.message}</p>
+            ) : null}
+          </div>
 
-            <Stack direction="column" size="xs" className="w-full">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
               <Label htmlFor="password" className="text-sm font-medium">
                 {tAuth("password")}
               </Label>
-              <Input
-                id="password"
-                type="password"
-                placeholder={tAuth("passwordPlaceholder")}
-                autoComplete="current-password"
-                {...register("password")}
-              />
-              {errors.password ? (
-                <p className="text-xs text-destructive">{errors.password.message}</p>
-              ) : null}
-            </Stack>
-          </Stack>
-        </CardContent>
+              <Link
+                href={"/forgot-password" as Route}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                {tAuth("forgotPassword")}
+              </Link>
+            </div>
+            <Input
+              id="password"
+              type="password"
+              placeholder={tAuth("passwordPlaceholder")}
+              autoComplete="current-password"
+              className="h-11"
+              {...register("password")}
+            />
+            {errors.password ? (
+              <p className="text-xs text-destructive">{errors.password.message}</p>
+            ) : null}
+          </div>
 
-        <CardFooter className="border-t border-border/50 pt-4">
-          <Stack direction="column" size="md" align="stretch" className="w-full">
-            <Button type="submit" className="w-full" loading={isSubmitting} disabled={isSubmitting}>
-              {tAuth("loginSubmit")}
-            </Button>
+          <Button
+            type="submit"
+            className="h-11 w-full text-[15px]"
+            loading={isSubmitting}
+            disabled={isSubmitting}
+          >
+            {tAuth("loginSubmit")}
+          </Button>
 
-            <div className="flex flex-col gap-2 text-center text-xs text-muted-foreground">
-              {(apiError as { code?: unknown } | null)?.code === "EMAIL_NOT_VERIFIED" ? (
-                <p>
-                  {tAuth("verifyEmailRequiredHint")}{" "}
-                  <Link href={verifyEmailHref} className="font-medium text-primary hover:underline">
-                    {tAuth("goToVerifyEmail")}
-                  </Link>
-                </p>
-              ) : null}
+          <div className="space-y-2 text-center text-xs leading-relaxed text-muted-foreground">
+            {(apiError as { code?: unknown } | null)?.code === "EMAIL_NOT_VERIFIED" ? (
               <p>
-                <Link
-                  href={"/forgot-password" as Route}
-                  className="font-medium text-primary hover:underline"
-                >
-                  {tAuth("forgotPassword")}
+                {tAuth("verifyEmailRequiredHint")}{" "}
+                <Link href={verifyEmailHref} className="font-medium text-primary hover:underline">
+                  {tAuth("goToVerifyEmail")}
                 </Link>
               </p>
-              <p>{tAuth("inviteOnlyLoginHint")}</p>
-            </div>
-          </Stack>
-        </CardFooter>
+            ) : null}
+            <p className="rounded-lg border border-border/70 bg-muted/30 px-3 py-2.5 text-start">
+              {tAuth("inviteOnlyLoginHint")}
+            </p>
+          </div>
+        </div>
       </form>
-    </Card>
+    </div>
   );
 }
