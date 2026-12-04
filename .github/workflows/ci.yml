@@ -38,6 +38,8 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
+      # GitHub-hosted runners OOM under full Jest without a larger heap (seen on octowares/main).
+      NODE_OPTIONS: --max-old-space-size=6144
       DATABASE_URL: postgresql://postgres:password@localhost:5432/ai_sales
       REDIS_URL: redis://localhost:6379
       S3_BUCKET: ai-sales-assets

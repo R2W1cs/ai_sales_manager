@@ -18,8 +18,12 @@ RUN pnpm install --frozen-lockfile
 # Copy source code
 COPY . .
 
-# Build the application (generate Prisma client first, then bundle @app/api + @app/shared)
-RUN pnpm --filter @app/api db:generate && pnpm --filter @app/api build
+# Build the application (generate Prisma client first, then bundle @app/api + @app/shared).
+# Prisma config imports @app/shared/server env — skip validation and stub DATABASE_URL at build time
+# (runtime env comes from Vercel; same pattern as the runner stage generate below).
+RUN SKIP_ENV_VALIDATION=true \
+  DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres \
+  pnpm --filter @app/api db:generate && pnpm --filter @app/api build
 
 # Production stage
 FROM node:24-alpine AS runner
