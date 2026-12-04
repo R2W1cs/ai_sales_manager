@@ -263,6 +263,7 @@ model Session {
   mfaVerified          Boolean  @default(false)
 
   @@index([userId])
+  @@index([expiresAt])
   @@map("sessions")
 }
 
@@ -272,12 +273,11 @@ model TwoFactor {
   backupCodes             String
   userId                  String
   user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  verified                Boolean?  @default(true)
+  verified                Boolean?  @default(false)
   failedVerificationCount Int?      @default(0)
   lockedUntil             DateTime? @db.Timestamptz
 
   @@index([userId])
-  @@index([secret])
   @@map("two_factors")
 }
 
@@ -309,6 +309,8 @@ model Verification {
   createdAt  DateTime? @default(now()) @db.Timestamptz
   updatedAt  DateTime? @updatedAt @db.Timestamptz
 
+  @@index([identifier])
+  @@index([expiresAt])
   @@map("verifications")
 }
 

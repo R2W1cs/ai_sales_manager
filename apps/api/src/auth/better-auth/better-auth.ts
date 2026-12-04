@@ -1,3 +1,5 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+
 import * as argon2 from "argon2";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
@@ -48,6 +50,78 @@ function parseTrustedProxies(): string[] | undefined {
   return entries.length > 0 ? entries : undefined;
 }
 
+interface VerificationJwtPayload {
+  email: string;
+  userId?: string;
+  updateTo?: string;
+}
+
+function parseJsonObject(segment: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(Buffer.from(segment, "base64url").toString("utf8"));
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function verifyVerificationJwtPayload(
+  token: string,
+  signingSecret: string,
+): VerificationJwtPayload | null {
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    return null;
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = parseJsonObject(headerB64);
+  if (!header || header.alg !== "HS256") {
+    return null;
+  }
+
+  const expectedSig = createHmac("sha256", signingSecret)
+    .update(`${headerB64}.${payloadB64}`)
+    .digest();
+  const actualSig = Buffer.from(sigB64, "base64url");
+  if (expectedSig.length !== actualSig.length || !timingSafeEqual(expectedSig, actualSig)) {
+    return null;
+  }
+
+  const payload = parseJsonObject(payloadB64);
+  if (
+    !payload ||
+    typeof payload.email !== "string" ||
+    typeof payload.exp !== "number" ||
+    payload.exp * 1000 <= Date.now()
+  ) {
+    return null;
+  }
+
+  return {
+    email: payload.email,
+    userId: typeof payload.userId === "string" ? payload.userId : undefined,
+    updateTo: typeof payload.updateTo === "string" ? payload.updateTo : undefined,
+  };
+}
+
+function extractVerifyEmailToken(ctx: { query?: unknown; request?: Request }): string {
+  const queryToken =
+    ctx.query && typeof ctx.query === "object"
+      ? (ctx.query as Record<string, unknown>).token
+      : undefined;
+  if (typeof queryToken === "string" && queryToken.trim().length > 0) {
+    return queryToken.trim();
+  }
+  if (ctx.request?.url) {
+    try {
+      return new URL(ctx.request.url).searchParams.get("token")?.trim() ?? "";
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
 const useSecureCookies =
   env.COOKIE_SECURE === "true" || (env.COOKIE_SECURE !== "false" && env.NODE_ENV === "production");
 
@@ -79,6 +153,194 @@ async function revokeUnverifiedUserSessions(
   }
 }
 
+function dispatchEmailTask(task: () => Promise<void>): Promise<void> | void {
+  if (env.NODE_ENV === "test") {
+    return task();
+  }
+  void task().catch((err) => {
+    logger.error({ err }, "Auth background email task failed");
+  });
+}
+
+async function dispatchLoggedAuthEmail(params: {
+  userId: string;
+  kind: string;
+  send: () => Promise<boolean>;
+}): Promise<void> {
+  await dispatchEmailTask(async () => {
+    try {
+      const sent = await params.send();
+      if (!sent) {
+        logger.warn(
+          { userId: params.userId, kind: params.kind },
+          "Auth email not delivered (mail service unavailable or unconfigured)",
+        );
+      }
+    } catch (err) {
+      logger.error({ err, userId: params.userId, kind: params.kind }, "Auth email delivery failed");
+    }
+  });
+}
+
+interface AuthAfterContext {
+  path: string;
+  body?: unknown;
+  context: {
+    returned?: unknown;
+    newSession?: { user?: { id?: string } } | null;
+    session?: {
+      user?: { id?: string; twoFactorEnabled?: boolean | null };
+      session?: { id?: string };
+    } | null;
+  };
+}
+
+async function handleSignInAfter(ctx: AuthAfterContext): Promise<void> {
+  const returned = ctx.context.returned as { twoFactorRedirect?: boolean } | undefined;
+  const bodyEmail = (ctx.body as { email?: unknown } | undefined)?.email;
+  const normalizedEmail = typeof bodyEmail === "string" ? bodyEmail.toLowerCase().trim() : "";
+
+  const signedInUserId =
+    ctx.context.newSession?.user?.id ??
+    (returned?.twoFactorRedirect && normalizedEmail
+      ? (
+          await prisma.user
+            .findUnique({ where: { email: normalizedEmail }, select: { id: true } })
+            .catch(() => null)
+        )?.id
+      : undefined);
+
+  if (!signedInUserId) {
+    return;
+  }
+
+  logger.info(
+    {
+      event: "auth.signin",
+      userId: signedInUserId,
+      twoFactorRedirect: Boolean(returned?.twoFactorRedirect),
+    },
+    "User sign-in succeeded",
+  );
+
+  // Lazy-upgrade legacy $argon2 password hashes to Better Auth canonical scrypt on valid sign-in.
+  const rawPassword = (ctx.body as { password?: unknown } | undefined)?.password;
+  if (typeof rawPassword !== "string" || rawPassword.length === 0) {
+    return;
+  }
+
+  try {
+    const acct = await prisma.account.findFirst({
+      where: { userId: signedInUserId, providerId: "credential" },
+      select: { id: true, password: true },
+    });
+    if (acct?.password?.startsWith("$argon2")) {
+      const rehashed = await hashPassword(rawPassword);
+      await prisma.account.update({
+        where: { id: acct.id },
+        data: { password: rehashed },
+      });
+    }
+  } catch {
+    // Non-fatal: keep existing working credential hash if lazy upgrade fails
+  }
+}
+
+async function handleSessionRevocationAfter(ctx: AuthAfterContext): Promise<void> {
+  const userId = ctx.context.session?.user?.id;
+  const sessionId = ctx.context.session?.session?.id;
+
+  if (ctx.path === "/change-password" && userId) {
+    const body = ctx.body as { revokeOtherSessions?: boolean } | undefined;
+    logger.info(
+      {
+        event: "auth.password_changed",
+        userId,
+        revokeOtherSessions: Boolean(body?.revokeOtherSessions),
+      },
+      "User password changed",
+    );
+    if (body?.revokeOtherSessions) {
+      await publishAuthRevocation({
+        type: "session_revoked",
+        userId,
+        excludeSessionId: sessionId,
+      });
+    }
+    return;
+  }
+
+  if (ctx.path === "/revoke-sessions" && userId) {
+    await publishAuthRevocation({ type: "session_revoked", userId });
+    return;
+  }
+
+  if (ctx.path === "/revoke-other-sessions" && userId && sessionId) {
+    await publishAuthRevocation({
+      type: "session_revoked",
+      userId,
+      excludeSessionId: sessionId,
+    });
+    return;
+  }
+
+  if (ctx.path === "/sign-out" && userId && sessionId) {
+    await publishAuthRevocation({
+      type: "session_revoked",
+      userId,
+      sessionId,
+    });
+  }
+}
+
+async function handleMfaEnrollmentAfter(ctx: AuthAfterContext): Promise<void> {
+  if (ctx.path !== "/two-factor/verify-totp" || ctx.context.newSession) {
+    return;
+  }
+  const activeSession = ctx.context.session;
+  const userId = activeSession?.user?.id;
+  const sessionId = activeSession?.session?.id;
+  if (userId && sessionId && activeSession.user?.twoFactorEnabled) {
+    logger.info(
+      { event: "auth.mfa_enrolled", userId, sessionId },
+      "User completed TOTP MFA enrollment",
+    );
+    await revokeUnverifiedUserSessions(userId, sessionId);
+  }
+}
+
+const VERIFY_EMAIL_INTENT_MAX_TTL_MS = 24 * 60 * 60 * 1000;
+
+export function signVerifyEmailIntent(
+  email: string,
+  ttlMs = 30 * 60 * 1000,
+): { exp: string; sig: string } {
+  const normalized = email.toLowerCase().trim();
+  const exp = String(Date.now() + ttlMs);
+  const sig = createHmac("sha256", secret)
+    .update(`verify-email-intent:${normalized}:${exp}`)
+    .digest("base64url");
+  return { exp, sig };
+}
+
+export function verifyVerifyEmailIntent(email: string, exp: string, sig: string): boolean {
+  const normalized = email.toLowerCase().trim();
+  if (!normalized || !exp || !sig) {
+    return false;
+  }
+  const expMs = Number(exp);
+  const now = Date.now();
+  if (!Number.isFinite(expMs) || expMs < now || expMs - now > VERIFY_EMAIL_INTENT_MAX_TTL_MS) {
+    return false;
+  }
+  const expected = createHmac("sha256", secret)
+    .update(`verify-email-intent:${normalized}:${exp}`)
+    .digest("base64url");
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expected);
+  return sigBuf.length === expectedBuf.length && timingSafeEqual(sigBuf, expectedBuf);
+}
+
 const MFA_VERIFY_PATHS = new Set(["/two-factor/verify-totp", "/two-factor/verify-backup-code"]);
 
 export const auth = betterAuth({
@@ -102,8 +364,18 @@ export const auth = betterAuth({
     "/organization/update-member-role",
     "/organization/remove-member",
     "/organization/leave",
-    // Self-service MFA disablement is disabled for the pilot until recovery ops are ready.
+    // Unused Better Auth org read/active routes would bypass TenantGuard MFA checks.
+    "/organization/get-full-organization",
+    "/organization/list",
+    "/organization/list-members",
+    "/organization/list-invitations",
+    "/organization/get-invitation",
+    "/organization/set-active",
+    "/organization/get-active-member",
+    "/organization/get-active-member-role",
+    // Self-service MFA disablement and secret URI re-export are disabled.
     "/two-factor/disable",
+    "/two-factor/get-totp-uri",
   ],
   // Single authoritative rate limiter is enforced by AuthRateLimiterService / AuthThrottlerGuard.
   rateLimit: {
@@ -123,6 +395,7 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 7, // 7 days
     updateAge: 60 * 60 * 24, // 24 hours
+    freshAge: 60 * 15, // 15 minutes for sensitive actions (password change, etc.)
     additionalFields: {
       mfaVerified: {
         type: "boolean",
@@ -155,23 +428,19 @@ export const auth = betterAuth({
       url?: string;
     }) {
       const resetLink = `${frontendURL}/reset-password?token=${encodeURIComponent(data.token)}`;
-      try {
-        const sent = await emailService.sendResetPasswordEmail({
-          to: data.user.email,
-          url: resetLink,
-          name: data.user.name,
-        });
-        if (!sent) {
-          logger.warn(
-            { userId: data.user.id },
-            "Password reset email not delivered (mail service unavailable or unconfigured)",
-          );
-        }
-      } catch (err) {
-        logger.error({ err, userId: data.user.id }, "Password reset email delivery failed");
-      }
+      await dispatchLoggedAuthEmail({
+        userId: data.user.id,
+        kind: "password_reset",
+        send: () =>
+          emailService.sendResetPasswordEmail({
+            to: data.user.email,
+            url: resetLink,
+            name: data.user.name,
+          }),
+      });
     },
     async onPasswordReset({ user }) {
+      logger.info({ event: "auth.password_reset", userId: user.id }, "Password reset completed");
       await publishAuthRevocation({
         type: "session_revoked",
         userId: user.id,
@@ -180,7 +449,7 @@ export const auth = betterAuth({
   },
   emailVerification: {
     sendOnSignUp: true,
-    sendOnSignIn: true,
+    sendOnSignIn: false,
     autoSignInAfterVerification: false,
     async sendVerificationEmail(data: {
       user: { id: string; email: string; name: string };
@@ -188,21 +457,16 @@ export const auth = betterAuth({
       url?: string;
     }) {
       const verifyLink = `${frontendURL}/verify-email?token=${encodeURIComponent(data.token)}`;
-      try {
-        const sent = await emailService.sendVerificationEmail({
-          to: data.user.email,
-          url: verifyLink,
-          name: data.user.name,
-        });
-        if (!sent) {
-          logger.warn(
-            { userId: data.user.id },
-            "Verification email not delivered (mail service unavailable or unconfigured)",
-          );
-        }
-      } catch (err) {
-        logger.error({ err, userId: data.user.id }, "Verification email delivery failed");
-      }
+      await dispatchLoggedAuthEmail({
+        userId: data.user.id,
+        kind: "email_verification",
+        send: () =>
+          emailService.sendVerificationEmail({
+            to: data.user.email,
+            url: verifyLink,
+            name: data.user.name,
+          }),
+      });
     },
   },
   advanced: {
@@ -213,12 +477,19 @@ export const auth = betterAuth({
       path: "/",
     },
     ipAddress: {
-      ipAddressHeaders: ["x-forwarded-for", "x-real-ip"],
+      ipAddressHeaders: shouldTrustProxy() ? ["x-forwarded-for", "x-real-ip"] : [],
       disableIpTracking: false,
       ...(parseTrustedProxies() ? { trustedProxies: parseTrustedProxies() } : {}),
     },
     database: {
       joins: true,
+    },
+    backgroundTasks: {
+      handler: (promise: Promise<unknown>) => {
+        void promise.catch((err) => {
+          logger.error({ err }, "Better Auth background task failed");
+        });
+      },
     },
   },
   databaseHooks: {
@@ -234,6 +505,25 @@ export const auth = betterAuth({
           };
         },
         after: async (createdSession, authCtx) => {
+          await prisma.user
+            .update({
+              where: { id: createdSession.userId },
+              data: { last_login_at: new Date() },
+            })
+            .catch(() => undefined);
+
+          logger.info(
+            {
+              event: createdSession.mfaVerified
+                ? "auth.mfa_session_created"
+                : "auth.session_created",
+              userId: createdSession.userId,
+              sessionId: createdSession.id,
+              mfaVerified: Boolean(createdSession.mfaVerified),
+            },
+            "Auth session created",
+          );
+
           if (
             authCtx &&
             MFA_VERIFY_PATHS.has(authCtx.path ?? "") &&
@@ -241,6 +531,25 @@ export const auth = betterAuth({
           ) {
             // Invalidate any pre-enrollment / password-only sessions for this user across browsers.
             await revokeUnverifiedUserSessions(createdSession.userId, createdSession.id);
+          }
+        },
+      },
+      delete: {
+        after: async (deletedSession) => {
+          if (deletedSession?.userId && deletedSession?.id) {
+            await publishAuthRevocation({
+              type: "session_revoked",
+              userId: deletedSession.userId,
+              sessionId: deletedSession.id,
+            });
+            logger.info(
+              {
+                event: "auth.session_revoked",
+                userId: deletedSession.userId,
+                sessionId: deletedSession.id,
+              },
+              "Auth session revoked",
+            );
           }
         },
       },
@@ -269,44 +578,76 @@ export const auth = betterAuth({
           where: { id: invitationId },
         });
 
-        if (
-          !invitation ||
-          invitation.status !== "pending" ||
-          invitation.expiresAt <= new Date() ||
-          invitation.email.toLowerCase().trim() !== normalizedEmail
-        ) {
+        if (!invitation || invitation.status !== "pending" || invitation.expiresAt <= new Date()) {
           throw new APIError("FORBIDDEN", {
             code: "INVALID_INVITATION",
-            message: "Invalid, expired, or mismatched workspace invitation.",
+            message: "Invalid or expired workspace invitation.",
+          });
+        }
+
+        if (invitation.email.toLowerCase().trim() !== normalizedEmail) {
+          throw new APIError("FORBIDDEN", {
+            code: "invite_email_mismatch",
+            message: "This invitation was issued to a different email address.",
           });
         }
       }
 
-      // 2. Disable self-service MFA factor replacement once a verified factor exists.
-      if (ctx.path === "/two-factor/enable") {
+      // 2. Disable self-service MFA factor replacement once a verified factor exists,
+      // and require an MFA-verified session to regenerate backup codes.
+      if (ctx.path === "/two-factor/enable" || ctx.path === "/two-factor/generate-backup-codes") {
         const headers = ctx.headers ?? ctx.request?.headers;
         const activeSession =
           ctx.context.session ??
           (headers ? await auth.api.getSession({ headers }).catch(() => null) : null);
         const userId = activeSession?.user?.id;
-        if (userId) {
+        const userRecord = activeSession?.user as Record<string, unknown> | undefined;
+        const sessionRecord = activeSession?.session as Record<string, unknown> | undefined;
+
+        if (ctx.path === "/two-factor/enable" && userId) {
           const existingVerified = await prisma.twoFactor.findFirst({
             where: { userId, verified: true },
             select: { id: true },
           });
-          if (
-            existingVerified ||
-            (activeSession?.user as Record<string, unknown> | undefined)?.twoFactorEnabled
-          ) {
+          if (existingVerified || userRecord?.twoFactorEnabled) {
             throw new APIError("FORBIDDEN", {
               code: "MFA_RESET_DISABLED",
               message: "Self-service MFA factor replacement is disabled for this pilot.",
             });
           }
         }
+
+        if (
+          ctx.path === "/two-factor/generate-backup-codes" &&
+          userRecord?.twoFactorEnabled &&
+          !sessionRecord?.mfaVerified
+        ) {
+          throw new APIError("FORBIDDEN", {
+            code: "mfa_required",
+            message: "A verified MFA session is required to regenerate backup codes.",
+          });
+        }
       }
 
-      // 3. Force trustDevice = false on all 2FA verification endpoints.
+      // 3. Reject email-verification token replay once the account is already verified.
+      if (ctx.path === "/verify-email") {
+        const token = extractVerifyEmailToken(ctx);
+        const payload = token ? verifyVerificationJwtPayload(token, secret) : null;
+        if (payload && !payload.updateTo) {
+          const user = await prisma.user.findUnique({
+            where: { email: payload.email.toLowerCase().trim() },
+            select: { id: true, emailVerified: true },
+          });
+          if (user?.emailVerified && (!payload.userId || payload.userId === user.id)) {
+            throw new APIError("BAD_REQUEST", {
+              code: "EMAIL_ALREADY_VERIFIED",
+              message: "Email address is already verified.",
+            });
+          }
+        }
+      }
+
+      // 4. Force trustDevice = false on all 2FA verification endpoints.
       if (
         ctx.path === "/two-factor/verify-totp" ||
         ctx.path === "/two-factor/verify-backup-code" ||
@@ -316,37 +657,74 @@ export const auth = betterAuth({
           (ctx.body as Record<string, unknown>).trustDevice = false;
         }
       }
-    }),
-    after: createAuthMiddleware(async (ctx) => {
-      // Update last_login_at on successful sign-in when a full session was issued.
-      if (ctx.path === "/sign-in/email" && ctx.context.newSession?.user?.id) {
-        await prisma.user
-          .update({
-            where: { id: ctx.context.newSession.user.id },
-            data: { last_login_at: new Date() },
-          })
-          .catch(() => undefined);
-      }
 
-      // On initial TOTP enrollment completion, revoke pre-enrollment unverified sessions
-      // while leaving already MFA-verified sessions on other devices intact.
-      if (ctx.path === "/two-factor/verify-totp" && !ctx.context.newSession) {
-        const activeSession = ctx.context.session;
-        const userId = activeSession?.user?.id;
-        const sessionId = activeSession?.session?.id;
-        if (userId && sessionId && activeSession.user.twoFactorEnabled) {
-          await revokeUnverifiedUserSessions(userId, sessionId);
+      // 5. Gate unauthenticated /send-verification-email behind a valid signed intent.
+      if (ctx.path === "/send-verification-email") {
+        const headers = ctx.headers ?? ctx.request?.headers;
+        const activeSession =
+          ctx.context.session ??
+          (headers ? await auth.api.getSession({ headers }).catch(() => null) : null);
+        if (!activeSession?.user?.id) {
+          const bodyEmail =
+            typeof (ctx.body as { email?: unknown } | undefined)?.email === "string"
+              ? (ctx.body as { email: string }).email.trim()
+              : "";
+          const rawExp = headers?.get("x-verify-email-exp") ?? "";
+          const rawSig = headers?.get("x-verify-email-sig") ?? "";
+          if (!verifyVerifyEmailIntent(bodyEmail, rawExp, rawSig)) {
+            throw new APIError("FORBIDDEN", {
+              code: "INVALID_VERIFY_INTENT",
+              message: "A valid verification intent is required.",
+            });
+          }
         }
       }
-
-      // Broadcast socket revocation on sign-out using session record ID.
-      if (ctx.path === "/sign-out" && ctx.context.session?.session?.id) {
-        await publishAuthRevocation({
-          type: "session_revoked",
-          userId: ctx.context.session.user.id,
-          sessionId: ctx.context.session.session.id,
-        });
+    }),
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.context.returned instanceof APIError || ctx.context.returned instanceof Error) {
+        if (
+          ctx.path === "/sign-in/email" &&
+          ctx.context.returned instanceof APIError &&
+          (ctx.context.returned.body as { code?: unknown } | undefined)?.code ===
+            "EMAIL_NOT_VERIFIED"
+        ) {
+          const bodyEmail = (ctx.body as { email?: unknown } | undefined)?.email;
+          if (typeof bodyEmail === "string" && bodyEmail.trim()) {
+            const { exp, sig } = signVerifyEmailIntent(bodyEmail);
+            ctx.setHeader("x-verify-email-exp", exp);
+            ctx.setHeader("x-verify-email-sig", sig);
+          }
+        }
+        return;
       }
+
+      if (ctx.path === "/sign-in/email") {
+        await handleSignInAfter(ctx);
+        return;
+      }
+
+      if (ctx.path === "/sign-up/email") {
+        const returnedUser = (
+          ctx.context.returned as { user?: { id?: string; email?: string } } | undefined
+        )?.user;
+        if (returnedUser?.id) {
+          logger.info({ event: "auth.signup", userId: returnedUser.id }, "Invited user signed up");
+          const intentEmail =
+            returnedUser.email ??
+            (typeof (ctx.body as { email?: unknown } | undefined)?.email === "string"
+              ? (ctx.body as { email: string }).email
+              : "");
+          if (intentEmail.trim()) {
+            const { exp, sig } = signVerifyEmailIntent(intentEmail);
+            ctx.setHeader("x-verify-email-exp", exp);
+            ctx.setHeader("x-verify-email-sig", sig);
+          }
+        }
+        return;
+      }
+
+      await handleSessionRevocationAfter(ctx);
+      await handleMfaEnrollmentAfter(ctx);
     }),
   },
   plugins: [
