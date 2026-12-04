@@ -79,3 +79,40 @@ Seeded Asma account (BL-X3): `asma@example.com` / `Password123!`
    - Same class of DB connection / create failures under concurrent handoff claims
 
 These failures are **environment / infrastructure**, not assertion failures against business rules when Postgres is available.
+
+---
+
+## Golden evaluation (AI commerce gates)
+
+| Metric                       | Value                              | Threshold |
+| ---------------------------- | ---------------------------------- | --------- |
+| Scenarios                    | 104                                | —         |
+| Passed                       | **104**                            | —         |
+| Failed                       | **0**                              | —         |
+| Pass rate                    | **100.0%**                         | —         |
+| Price+Stock accuracy         | 100.0%                             | > 90%     |
+| Hallucination rate           | 0.0%                               | < 2%      |
+| Invented facts               | 0                                  | == 0      |
+| Silence / handoff accuracy   | 100.0%                             | == 100%   |
+| Commercial safety violations | 0.0%                               | == 0%     |
+| Tool calling compliance      | 100.0%                             | >= 95%    |
+| Script matching              | 100.0%                             | >= 90%    |
+| Dialect mix                  | Arabizi 41 / Arabic 31 / French 32 | ~40/30/30 |
+
+Golden Jest suite: **28 passed / 28**.
+
+---
+
+## Whole-app / Asma matrix coverage (intended)
+
+Per [`../plans/COMPONENT_ENDPOINT_WHOLE_APP.md`](../plans/COMPONENT_ENDPOINT_WHOLE_APP.md) and [`../README.md`](../README.md):
+
+| Layer                        | Status this run                 |
+| ---------------------------- | ------------------------------- |
+| Components / unit (Jest)     | Mostly PASS (offline)           |
+| Endpoints (controller + W1)  | Included in Gate 5 PASS portion |
+| Whole-app Asma Playwright    | **NOT RUN** (stack offline)     |
+| Live smoke `/health` + login | **NOT RUN** (API offline)       |
+| Golden AI eval               | PASS                            |
+| Security / tenancy suites    | Included in Gate 5 PASS portion |
+| React Doctor                 | PASS                            |
