@@ -43,11 +43,12 @@ COPY --from=builder /app/apps/api/dist ./apps/api/dist
 COPY --from=builder /app/apps/api/prisma ./apps/api/prisma
 COPY --from=builder /app/apps/api/prisma.config.ts ./apps/api/prisma.config.ts
 
-# Install production dependencies + Prisma CLI for migrate deploy, then generate client
-RUN pnpm install --prod --frozen-lockfile --filter @app/api... \
-  && npm install -g prisma@^7.9.1 \
+# Install workspace deps (prisma is a filter devDependency) then generate client.
+# Drop root prepare (husky) — it is a root-only devDependency and breaks container installs.
+RUN node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); if (p.scripts) delete p.scripts.prepare; fs.writeFileSync('package.json', JSON.stringify(p, null, 2)+'\n');" \
+  && pnpm install --frozen-lockfile --filter @app/api... \
   && cd /app/apps/api \
-  && SKIP_ENV_VALIDATION=true DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres prisma generate
+  && SKIP_ENV_VALIDATION=true DATABASE_URL=postgresql://postgres:postgres@localhost:5432/postgres pnpm exec prisma generate
 
 WORKDIR /app/apps/api
 
