@@ -4,8 +4,6 @@ import * as crypto from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import * as argon2 from "argon2";
 
-import { signJwt } from "../src/auth/core/auth.service";
-
 export const TEST_BETTER_AUTH_SECRET = "test-access-secret-min-32-chars-long-xyz";
 
 export interface MockDbState {
@@ -981,6 +979,7 @@ export function createMockPrisma(initialState?: Partial<MockDbState>): {
         ...data,
       })),
       delete: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 0 })),
     },
 
     auditLog: {
@@ -1006,6 +1005,31 @@ export function createMockPrisma(initialState?: Partial<MockDbState>): {
   };
 
   return { prisma: mockClient as unknown as PrismaClient, state };
+}
+
+export function signJwt(
+  payload: Record<string, unknown>,
+  secret: string,
+  options: { expiresInSeconds: number; issuer?: string; audience?: string },
+): string {
+  const header = { alg: "HS256", typ: "JWT" };
+  const now = Math.floor(Date.now() / 1000);
+  const fullPayload = {
+    ...payload,
+    iat: now,
+    exp: now + options.expiresInSeconds,
+    ...(options.issuer ? { iss: options.issuer } : {}),
+    ...(options.audience ? { aud: options.audience } : {}),
+  };
+
+  const encHeader = Buffer.from(JSON.stringify(header)).toString("base64url");
+  const encPayload = Buffer.from(JSON.stringify(fullPayload)).toString("base64url");
+  const signature = crypto
+    .createHmac("sha256", secret)
+    .update(`${encHeader}.${encPayload}`)
+    .digest("base64url");
+
+  return `${encHeader}.${encPayload}.${signature}`;
 }
 
 export function generateTestAccessToken(userId: string, secret = TEST_BETTER_AUTH_SECRET): string {
