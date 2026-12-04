@@ -25,3 +25,57 @@ Primary cause: **Docker Desktop / PostgreSQL / Redis were unavailable** on the r
 | Playwright E2E + `whole-app-asma.spec.ts` | SKIPPED — stack / Docker offline (`--skip-e2e`)  |
 | React Doctor (`apps/web`)                 | PASS                                             |
 | Golden eval (`pnpm eval:golden`)          | **PASS** — 104 / 104 scenarios                   |
+
+---
+
+## Commands run
+
+```bash
+pnpm test:everything --skip-e2e
+pnpm eval:golden
+```
+
+E2E / Asma whole-app browser suite was intentionally skipped in this run because Docker and the local API/web stack were down. Re-run when Docker is up:
+
+```bash
+pnpm db:start
+pnpm db:seed
+pnpm dev   # or equivalent web+api
+pnpm test:everything
+pnpm test:e2e -- apps/web/e2e/whole-app-asma.spec.ts
+```
+
+Seeded Asma account (BL-X3): `asma@example.com` / `Password123!`
+
+---
+
+## Gate-by-gate results (`test:everything`)
+
+| Gate | Name                              | Status   | Notes                   |
+| ---- | --------------------------------- | -------- | ----------------------- |
+| 1    | Leaf `done_cmd`                   | SKIPPED  | No active leaf verify   |
+| 2    | Architecture, tokens & boundaries | PASS     | ~5.0s                   |
+| 3    | Linter & formatting               | PASS     | ~4.0s                   |
+| 4    | TypeScript typecheck              | PASS     | ~16.4s                  |
+| 5    | API & shared test suites          | **FAIL** | ~21.3s — see below      |
+| 6    | Live API smoke probes             | SKIPPED  | API offline (port 4000) |
+| 7    | Playwright browser E2E            | SKIPPED  | `--skip-e2e` + no stack |
+| 8    | React Doctor (`apps/web`)         | PASS     | ~31.6s                  |
+
+**Overall:** `❌ QUALITY GATES FAILED`
+
+### Gate 5 detail (Jest)
+
+| Metric      | Value                                 |
+| ----------- | ------------------------------------- |
+| Test suites | **2 failed**, 90 passed, 92 total     |
+| Tests       | **5 failed**, 1471 passed, 1476 total |
+
+**Failed suites (Postgres real-DB — Docker/Prisma unreachable):**
+
+1. `apps/api/test/purchase-handoff-postgres.spec.ts`
+   - `prisma.business.create()` / cleanup `deleteMany` → `PrismaClientKnownRequestError`
+2. `apps/api/test/handoff-postgres-concurrency.spec.ts`
+   - Same class of DB connection / create failures under concurrent handoff claims
+
+These failures are **environment / infrastructure**, not assertion failures against business rules when Postgres is available.
