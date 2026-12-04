@@ -36,12 +36,20 @@ export const CORS_ALLOWED_HEADERS = [
   "Content-Type",
   "Authorization",
   "X-Business-Id",
+  "X-Invitation-Id",
   "Idempotency-Key",
   "X-Request-Id",
+  "X-Verify-Email-Exp",
+  "X-Verify-Email-Sig",
 ];
 
 /** Response headers the browser client is allowed to read. */
-export const CORS_EXPOSED_HEADERS = ["X-Request-Id", "Retry-After"];
+export const CORS_EXPOSED_HEADERS = [
+  "X-Request-Id",
+  "Retry-After",
+  "X-Verify-Email-Exp",
+  "X-Verify-Email-Sig",
+];
 
 /**
  * Explicit CORS origin allowlist (13 §2.1, 17 §10).
@@ -107,6 +115,25 @@ export function shouldTrustProxy(): boolean {
 }
 
 /**
+ * Resolves the Fastify `trustProxy` setting, honoring explicit `TRUSTED_PROXIES`
+ * IP/CIDR allowlists when configured behind a reverse proxy.
+ */
+export function parseTrustedProxyConfig(): boolean | string[] {
+  if (!shouldTrustProxy()) {
+    return false;
+  }
+  if (typeof env.TRUSTED_PROXIES === "string") {
+    const entries = env.TRUSTED_PROXIES.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (entries.length > 0) {
+      return entries;
+    }
+  }
+  return true;
+}
+
+/**
  * The HTTP adapter for every entrypoint.
  *
  * Fastify logs through the same pino instance as the rest of the app, which
@@ -116,7 +143,7 @@ export function shouldTrustProxy(): boolean {
 export function createHttpAdapter(): FastifyAdapter {
   return new FastifyAdapter({
     bodyLimit: BODY_LIMIT_BYTES,
-    trustProxy: shouldTrustProxy(),
+    trustProxy: parseTrustedProxyConfig(),
     loggerInstance: logger,
     requestIdHeader: "x-request-id",
     requestIdLogLabel: "request_id",
