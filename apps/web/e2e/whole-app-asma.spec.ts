@@ -20,9 +20,11 @@ const ASMA = {
 const ASMA_SURFACES: ReadonlyArray<readonly [name: string, path: string, urlPattern: RegExp]> = [
   ["2. Inbox surface loads for Asma", "/inbox", /inbox/],
   ["3. Pipeline / orders surface loads for Asma", "/pipeline", /pipeline|orders/],
-  ["4. Catalog surface loads for Asma", "/catalog", /catalog/],
+  // Merchant catalog lives at /products (nav href), not /catalog — defense walk BL-X3
+  ["4. Products catalog surface loads for Asma", "/products", /products/],
   ["5. Playground surface loads for Asma", "/playground", /playground/],
   ["6. Analytics surface loads for Asma", "/analytics", /analytics/],
+  ["7. Settings surface loads for Asma (admin)", "/settings", /settings/],
 ];
 
 type StorageState = BrowserContextOptions["storageState"];
@@ -130,4 +132,28 @@ test.describe("Whole-app smoke — Asma testing account", () => {
       });
     });
   }
+
+  test("8. Asma can sign out and loses dashboard access", async ({ browser }) => {
+    test.skip(!asmaStorageState, "Seed user asma@example.com not available — run pnpm db:seed");
+    await withAsmaPage(browser, asmaStorageState!, async (page) => {
+      await page.goto("/inbox");
+      await expect(page).toHaveURL(/inbox/);
+
+      // Logout lives in the header user menu (aria-label from auth.userMenu)
+      await page
+        .getByRole("button", { name: /user menu|menu utilisateur|قائمة المستخدم/i })
+        .click();
+      await page.getByRole("menuitem", { name: /log out|se déconnecter|تسجيل الخروج/i }).click();
+
+      await page
+        .waitForURL((url) => url.pathname.includes("/login"), { timeout: 20_000 })
+        .catch(() => undefined);
+
+      expect(page.url()).toMatch(/login/);
+
+      // Session cleared: protected route must bounce to login
+      await page.goto("/inbox");
+      await expect(page).toHaveURL(/login/);
+    });
+  });
 });
