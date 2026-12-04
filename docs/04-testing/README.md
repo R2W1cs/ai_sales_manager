@@ -23,12 +23,12 @@ python docs/04-testing/build_testing_report_pdf.py
 
 | Type                 | Tool / location                                     | Status                              |
 | -------------------- | --------------------------------------------------- | ----------------------------------- |
-| Unit / components    | Jest `apps/api/src/**/*.spec.ts`                    | 1,452 passed                        |
-| Shared schemas       | Jest `packages/shared`                              | 39 passed                           |
+| Unit / components    | Jest `apps/api/src/**/*.spec.ts`                    | Included in API suite (~1,476)      |
+| Shared schemas       | Jest `packages/shared`                              | 44 passed                           |
 | Endpoint / HTTP      | Controller specs + `apps/api/test/w1-*`             | Included in API suite               |
 | Integration / HTTP   | Jest `apps/api/test/`                               | Included in API suite               |
-| AI golden evaluation | `pnpm eval:golden` (104 scenarios)                  | Gates PASS                          |
-| Whole-app (Asma)     | Playwright `whole-app-asma.spec.ts` + seed account  | Documented + automated              |
+| AI golden evaluation | `pnpm eval:golden` (104 scenarios)                  | **104 / 104** gates PASS            |
+| Whole-app (Asma)     | Playwright `whole-app-asma.spec.ts` + seed account  | Surfaces + logout; see report       |
 | End-to-end UI        | Playwright `apps/web/e2e/`                          | CI job                              |
 | Smoke                | `/health`, web `:3000`, demo + **asma** seed logins | PASS                                |
 | Regression           | Husky + GitHub `check:ci`                           | PASS                                |
@@ -62,12 +62,14 @@ Unset `GROQ_API_KEY` / `ORCA_API_KEY` when you want Jest to stay offline. Live k
 
 ## Last full automated run
 
-| Suite             | Result                            |
-| ----------------- | --------------------------------- |
-| `apps/api`        | 89 suites, **1,452 tests passed** |
-| `packages/shared` | 5 suites, **39 tests passed**     |
+| Suite             | Result                              |
+| ----------------- | ----------------------------------- |
+| `apps/api`        | 92 suites, **1,476 tests passed**\* |
+| `packages/shared` | 6 suites, **44 tests passed**       |
 
-Golden benchmark: **100 / 104** scenarios. Gates still passed — price grounding 100%, stock grounding 98.1% (floor 95%), handoff 100%, commercial safety violations 0%, tool compliance 100%, script match 100%. Soft misses: `eval-044`, `eval-098` (stock), `eval-054`, `eval-083` (intent).
+\*2026-12-04 offline pre-push with Docker up. Earlier same-day run without Docker: 5 Postgres real-DB tests failed (see [`reports/ASMA_WHOLE_APP_TEST_REPORT.md`](./reports/ASMA_WHOLE_APP_TEST_REPORT.md)).
+
+Golden benchmark: **104 / 104** scenarios. Gates passed — price+stock accuracy 100%, hallucination rate 0%, invented facts 0, handoff 100%, commercial safety violations 0%, tool compliance 100%, script match 100%.
 
 Refactor slice coverage (not whole-repo): [`../05-refactoring/report.md`](../05-refactoring/report.md).
 
