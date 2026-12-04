@@ -147,6 +147,10 @@ Per [`../plans/COMPONENT_ENDPOINT_WHOLE_APP.md`](../plans/COMPONENT_ENDPOINT_WHO
 
 Until those are green, this Asma whole-app run remains **FAILED**.
 
+### Follow-up (same day)
+
+After Docker became available, the husky **pre-push** `pnpm check:full && pnpm build` re-ran Jest and recorded **92 suites / 1476 tests passed**, including the two Postgres suites above. That does **not** clear Gate 6/7 (live API smoke + Playwright / `whole-app-asma`), which still need a running web+API stack.
+
 ---
 
 ## Sign-off
