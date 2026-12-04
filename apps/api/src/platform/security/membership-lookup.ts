@@ -218,6 +218,7 @@ export function assertPrivilegedMfaSession(params: {
   session?: { mfaVerified?: boolean };
   twoFactorEnabled?: boolean;
   enforceAlways?: boolean;
+  requireEnrollment?: boolean;
   enrollmentMessage: string;
   challengeMessage: string;
 }): void {
@@ -228,6 +229,9 @@ export function assertPrivilegedMfaSession(params: {
     return;
   }
   const needsEnrollment = params.twoFactorEnabled !== true;
+  if (needsEnrollment && !params.requireEnrollment) {
+    return;
+  }
   throw new ForbiddenException({
     error: {
       code: needsEnrollment ? "mfa_setup_required" : "mfa_required",

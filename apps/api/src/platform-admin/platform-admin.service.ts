@@ -1,7 +1,40 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import * as crypto from "node:crypto";
 
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional,
+} from "@nestjs/common";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { z } from "zod";
+
+import type { PlatformOnboardingSummaryDto, PlatformPendingInvitationDto } from "@app/shared";
+
+import { publishAuthRevocation } from "../auth";
+import { AuditService } from "../businesses";
 import { prisma } from "../lib/prisma";
+import { toValidationException } from "../platform/core/errors";
+import { toPendingInvitationDto } from "./platform-provisioning.service";
 import { fillDailySeries, toCountMap } from "./platform-series";
+
+const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
+const ResetMemberMfaSchema = z.object({
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Reason must be at least 5 characters")
+    .max(500, "Reason must be at most 500 characters"),
+});
+
+export interface ResetMemberMfaResponse {
+  reset: boolean;
+  businessId: string;
+  userId: string;
+  sessionsRevoked: number;
+}
 
 export interface PlatformBusinessRow {
   id: string;
@@ -14,6 +47,7 @@ export interface PlatformBusinessRow {
   planName: string | null;
   memberCount: number;
   ownerEmail: string | null;
+  pendingOwnerEmail: string | null;
   conversationCount: number;
   messageCountToday: number;
   lastActivityAt: string | null;
@@ -76,7 +110,15 @@ export interface PlatformBusinessDetail {
     conversations: number;
     orders: number;
   };
-  members: { name: string; email: string; role: string }[];
+  onboarding: PlatformOnboardingSummaryDto | null;
+  members: {
+    userId: string;
+    name: string;
+    email: string;
+    role: string;
+    twoFactorEnabled: boolean;
+  }[];
+  pendingInvitations: PlatformPendingInvitationDto[];
   channels: { channel: string; displayName: string | null; status: string }[];
   recentConversations: {
     id: string;
@@ -90,9 +132,19 @@ export interface PlatformBusinessDetail {
 
 @Injectable()
 export class PlatformAdminService {
+  private readonly prisma: PrismaClient;
+
+  constructor(
+    @Optional() private readonly auditService?: AuditService,
+    @Optional() prismaClient?: PrismaClient,
+  ) {
+    this.prisma = prismaClient ?? prisma;
+  }
+
   async overview(): Promise<PlatformOverview> {
     const startOfDay = new Date();
     startOfDay.setHours(0, 0, 0, 0);
+    const now = new Date();
     const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const since14d = new Date(startOfDay);
     since14d.setDate(since14d.getDate() - 13);
@@ -111,8 +163,9 @@ export class PlatformAdminService {
       recentMessages,
       recentAiTurns,
       feedRows,
+      pendingOwnerInvites,
     ] = await Promise.all([
-      prisma.business.findMany({
+      this.prisma.business.findMany({
         where: { deleted_at: null },
         orderBy: { created_at: "desc" },
         include: {
@@ -123,48 +176,61 @@ export class PlatformAdminService {
           },
         },
       }),
-      prisma.conversation.groupBy({
+      this.prisma.conversation.groupBy({
         by: ["business_id"],
         where: { is_test: false },
         _count: { _all: true },
         _max: { last_message_at: true },
       }),
-      prisma.message.groupBy({
+      this.prisma.message.groupBy({
         by: ["business_id"],
         where: { created_at: { gte: startOfDay } },
         _count: { _all: true },
       }),
-      prisma.channelAccount.groupBy({
+      this.prisma.channelAccount.groupBy({
         by: ["business_id", "channel"],
         where: { status: "active" },
         _count: { _all: true },
       }),
-      prisma.aiUsage.aggregate({
+      this.prisma.aiUsage.aggregate({
         where: { created_at: { gte: since30d } },
         _sum: { estimated_cost_usd: true },
         _count: { _all: true },
       }),
-      prisma.conversation.count({
+      this.prisma.conversation.count({
         where: { is_test: false, last_message_at: { gte: activeSince } },
       }),
-      prisma.conversation.count({
+      this.prisma.conversation.count({
         where: { is_test: false, status: "HUMAN_REQUIRED" },
       }),
-      prisma.conversation.count({
+      this.prisma.conversation.count({
         where: { is_test: false, lead_temperature: "hot" },
       }),
-      prisma.order.count({
+      this.prisma.order.count({
         where: { is_test: false, status: "PENDING_CONFIRMATION" },
       }),
-      countByLocalDay("messages", since14d),
-      countByLocalDay("ai_usage", since14d),
-      prisma.conversation.findMany({
+      countByLocalDay(this.prisma, "messages", since14d),
+      countByLocalDay(this.prisma, "ai_usage", since14d),
+      this.prisma.conversation.findMany({
         where: { is_test: false, last_message_at: { not: null } },
         orderBy: { last_message_at: "desc" },
         take: 8,
         include: {
           customer: { select: { name: true } },
           business: { select: { id: true, name: true } },
+        },
+      }),
+      this.prisma.invitation.findMany({
+        where: {
+          status: "pending",
+          role: "owner",
+          expiresAt: { gt: now },
+        },
+        orderBy: { createdAt: "desc" },
+        select: {
+          business_id: true,
+          organizationId: true,
+          email: true,
         },
       }),
     ]);
@@ -182,6 +248,14 @@ export class PlatformAdminService {
       channelsByBusiness.set(row.business_id, list);
     }
 
+    const pendingOwnerByBusiness = new Map<string, string>();
+    for (const inv of pendingOwnerInvites) {
+      const bizId = inv.business_id || inv.organizationId;
+      if (!pendingOwnerByBusiness.has(bizId)) {
+        pendingOwnerByBusiness.set(bizId, inv.email);
+      }
+    }
+
     const rows: PlatformBusinessRow[] = businesses.map((business) => {
       const conversation = conversationsByBusiness.get(business.id);
       const owner = business.members.find((member) => member.role.name === "owner");
@@ -196,6 +270,7 @@ export class PlatformAdminService {
         planName: business.subscription?.plan.name ?? null,
         memberCount: business.members.length,
         ownerEmail: owner?.user.email ?? business.members[0]?.user.email ?? null,
+        pendingOwnerEmail: pendingOwnerByBusiness.get(business.id) ?? null,
         conversationCount: conversation?._count._all ?? 0,
         messageCountToday: messagesByBusiness.get(business.id) ?? 0,
         lastActivityAt: conversation?._max.last_message_at?.toISOString() ?? null,
@@ -206,11 +281,14 @@ export class PlatformAdminService {
     rows.sort((left, right) => {
       const leftTime = left.lastActivityAt ? Date.parse(left.lastActivityAt) : 0;
       const rightTime = right.lastActivityAt ? Date.parse(right.lastActivityAt) : 0;
-      return rightTime - leftTime;
+      if (rightTime !== leftTime) {
+        return rightTime - leftTime;
+      }
+      return Date.parse(right.createdAt) - Date.parse(left.createdAt);
     });
 
     return {
-      generatedAt: new Date().toISOString(),
+      generatedAt: now.toISOString(),
       totals: {
         businesses: businesses.length,
         conversations: conversationGroups.reduce((sum, row) => sum + row._count._all, 0),
@@ -241,10 +319,11 @@ export class PlatformAdminService {
   }
 
   async business(businessId: string): Promise<PlatformBusinessDetail> {
-    const business = await prisma.business.findFirst({
+    const business = await this.prisma.business.findFirst({
       where: { id: businessId, deleted_at: null },
       include: {
         subscription: { include: { plan: true } },
+        onboarding: true,
         members: {
           where: { removed_at: null },
           include: { user: true, role: true },
@@ -260,16 +339,32 @@ export class PlatformAdminService {
       });
     }
 
-    const [products, customers, conversations, orders, recent] = await Promise.all([
-      prisma.product.count({ where: { business_id: businessId } }),
-      prisma.customer.count({ where: { business_id: businessId, is_test: false } }),
-      prisma.conversation.count({ where: { business_id: businessId, is_test: false } }),
-      prisma.order.count({ where: { business_id: businessId, is_test: false } }),
-      prisma.conversation.findMany({
+    const now = new Date();
+    const [products, customers, conversations, orders, recent, pendingInvites] = await Promise.all([
+      this.prisma.product.count({ where: { business_id: businessId } }),
+      this.prisma.customer.count({ where: { business_id: businessId, is_test: false } }),
+      this.prisma.conversation.count({ where: { business_id: businessId, is_test: false } }),
+      this.prisma.order.count({ where: { business_id: businessId, is_test: false } }),
+      this.prisma.conversation.findMany({
         where: { business_id: businessId, is_test: false },
         orderBy: { last_message_at: "desc" },
         take: 8,
         include: { customer: { select: { name: true } } },
+      }),
+      this.prisma.invitation.findMany({
+        where: {
+          OR: [{ business_id: businessId }, { organizationId: businessId }],
+          status: "pending",
+          expiresAt: { gt: now },
+        },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          email: true,
+          role: true,
+          expiresAt: true,
+          createdAt: true,
+        },
       }),
     ]);
 
@@ -286,11 +381,26 @@ export class PlatformAdminService {
       planName: business.subscription?.plan.name ?? null,
       subscriptionStatus: business.subscription?.status ?? null,
       counts: { products, customers, conversations, orders },
+      onboarding: business.onboarding
+        ? {
+            businessCreated: business.onboarding.business_created,
+            channelConnected: business.onboarding.channel_connected,
+            productsImported: business.onboarding.products_imported,
+            aiConfigured: business.onboarding.ai_configured,
+            playgroundPassed: business.onboarding.playground_passed,
+            approvalTrialPassed: business.onboarding.approval_trial_passed,
+            handoffAcknowledged: business.onboarding.handoff_acknowledged,
+            aiActivated: business.onboarding.ai_activated,
+          }
+        : null,
       members: business.members.map((member) => ({
+        userId: member.user.id,
         name: member.user.name,
         email: member.user.email,
         role: member.role.name,
+        twoFactorEnabled: Boolean(member.user.twoFactorEnabled),
       })),
+      pendingInvitations: pendingInvites.map(toPendingInvitationDto),
       channels: business.channel_accounts.map((account) => ({
         channel: account.channel,
         displayName: account.display_name,
@@ -306,6 +416,189 @@ export class PlatformAdminService {
       })),
     };
   }
+
+  /**
+   * Break-glass operator MFA reset: clears TOTP credentials/backup codes,
+   * disables twoFactorEnabled, revokes all active sessions, records a mandatory
+   * audit trail entry, and publishes real-time session revocation.
+   */
+  async resetMemberMfa(
+    businessId: string,
+    targetUserId: string,
+    actorUserId: string,
+    rawBody: unknown,
+    idempotencyKey: string,
+  ): Promise<ResetMemberMfaResponse> {
+    const parsed = ResetMemberMfaSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw toValidationException(parsed.error);
+    }
+
+    if (targetUserId === actorUserId) {
+      throw new ForbiddenException({
+        error: {
+          code: "forbidden",
+          message: "Break-glass MFA reset is not permitted for self or platform operators",
+        },
+      });
+    }
+
+    const { reason } = parsed.data;
+    const scopedKey = `platform:mfa-reset:${targetUserId}:${idempotencyKey}`;
+    const requestHash = crypto
+      .createHash("sha256")
+      .update(JSON.stringify({ businessId, targetUserId, reason }))
+      .digest("hex");
+
+    const existingIdempotency = await this.prisma.idempotencyKey.findUnique({
+      where: {
+        business_id_key: {
+          business_id: businessId,
+          key: scopedKey,
+        },
+      },
+    });
+
+    if (existingIdempotency) {
+      if (existingIdempotency.request_hash !== requestHash) {
+        throw new ConflictException({
+          error: {
+            code: "idempotency_key_conflict",
+            message: "Idempotency key already used with different payload",
+          },
+        });
+      }
+      if (existingIdempotency.response_body) {
+        return existingIdempotency.response_body as unknown as ResetMemberMfaResponse;
+      }
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const activeBusiness = await tx.business.findFirst({
+        where: {
+          id: businessId,
+          deleted_at: null,
+        },
+        select: { id: true },
+      });
+
+      if (!activeBusiness) {
+        throw new NotFoundException({
+          error: {
+            code: "not_found",
+            message: "Active business not found",
+          },
+        });
+      }
+
+      const authoritativeMember = await tx.member.findFirst({
+        where: {
+          organizationId: businessId,
+          userId: targetUserId,
+        },
+        select: { id: true },
+      });
+
+      const membership = await tx.businessMember.findFirst({
+        where: {
+          business_id: businessId,
+          user_id: targetUserId,
+          removed_at: null,
+        },
+        include: {
+          user: {
+            select: {
+              id: true,
+              twoFactorEnabled: true,
+              platform_admin: true,
+            },
+          },
+        },
+      });
+
+      if (!authoritativeMember || !membership) {
+        throw new NotFoundException({
+          error: {
+            code: "not_found",
+            message: "Active business membership not found for user",
+          },
+        });
+      }
+
+      if (targetUserId === actorUserId || membership.user.platform_admin) {
+        throw new ForbiddenException({
+          error: {
+            code: "forbidden",
+            message: "Break-glass MFA reset is not permitted for self or platform operators",
+          },
+        });
+      }
+
+      await tx.twoFactor.deleteMany({
+        where: { userId: targetUserId },
+      });
+
+      await tx.user.update({
+        where: { id: targetUserId },
+        data: { twoFactorEnabled: false },
+      });
+
+      const deletedSessions = await tx.session.deleteMany({
+        where: { userId: targetUserId },
+      });
+
+      const response: ResetMemberMfaResponse = {
+        reset: true,
+        businessId,
+        userId: targetUserId,
+        sessionsRevoked: deletedSessions.count,
+      };
+
+      if (this.auditService) {
+        await this.auditService.record(
+          {
+            business_id: businessId,
+            actor_user_id: actorUserId,
+            action: "operator.member.mfa_reset",
+            entity_type: "business_member",
+            entity_id: membership.id,
+            payload: {
+              before: {
+                userId: targetUserId,
+                twoFactorEnabled: Boolean(membership.user.twoFactorEnabled),
+              },
+              after: {
+                userId: targetUserId,
+                twoFactorEnabled: false,
+              },
+              reason,
+            },
+          },
+          tx,
+        );
+      }
+
+      await tx.idempotencyKey.create({
+        data: {
+          business_id: businessId,
+          key: scopedKey,
+          request_hash: requestHash,
+          response_status: 200,
+          response_body: response as unknown as Prisma.InputJsonValue,
+          expires_at: new Date(Date.now() + IDEMPOTENCY_TTL_MS),
+        },
+      });
+
+      return response;
+    });
+
+    await publishAuthRevocation({
+      type: "mfa_changed",
+      userId: targetUserId,
+    });
+
+    return result;
+  }
 }
 
 const SERIES_TABLES = {
@@ -319,10 +612,14 @@ type DayCount = { day: string; count: number };
  * Counts rows per local calendar day. Callers pass a fixed table key, and each
  * key maps to its own query so a request cannot choose the SQL identifier.
  */
-function countByLocalDay(table: keyof typeof SERIES_TABLES, since: Date): Promise<DayCount[]> {
+function countByLocalDay(
+  db: PrismaClient,
+  table: keyof typeof SERIES_TABLES,
+  since: Date,
+): Promise<DayCount[]> {
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (table === "ai_usage") {
-    return prisma.$queryRaw<DayCount[]>`
+    return db.$queryRaw<DayCount[]>`
       SELECT to_char(created_at AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') AS day,
              COUNT(*)::int AS count
       FROM ai_usage
@@ -330,7 +627,7 @@ function countByLocalDay(table: keyof typeof SERIES_TABLES, since: Date): Promis
       GROUP BY 1
     `;
   }
-  return prisma.$queryRaw<DayCount[]>`
+  return db.$queryRaw<DayCount[]>`
     SELECT to_char(created_at AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') AS day,
            COUNT(*)::int AS count
     FROM messages
