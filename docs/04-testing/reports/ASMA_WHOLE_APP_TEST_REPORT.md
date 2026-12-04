@@ -116,3 +116,27 @@ Per [`../plans/COMPONENT_ENDPOINT_WHOLE_APP.md`](../plans/COMPONENT_ENDPOINT_WHO
 | Golden AI eval               | PASS                            |
 | Security / tenancy suites    | Included in Gate 5 PASS portion |
 | React Doctor                 | PASS                            |
+
+---
+
+## Blockers to green
+
+1. Start Docker Desktop and confirm `ai-sales-postgres` + `ai-sales-redis` (or `pnpm db:start`).
+2. Re-run `pnpm test:everything` **without** `--skip-e2e` with web+API up.
+3. Confirm `pnpm test:e2e -- apps/web/e2e/whole-app-asma.spec.ts` after `pnpm db:seed`.
+
+Until those are green, this Asma whole-app run remains **FAILED**.
+
+### Follow-up (same day)
+
+After Docker became available, the husky **pre-push** `pnpm check:full && pnpm build` re-ran Jest and recorded **92 suites / 1476 tests passed**, including the two Postgres suites above. That does **not** clear Gate 6/7 (live API smoke + Playwright / `whole-app-asma`), which still need a running web+API stack.
+
+---
+
+## Sign-off
+
+| Role    | Name       | Note                                                           |
+| ------- | ---------- | -------------------------------------------------------------- |
+| Testing | Asma       | Failure report filed; push on `asma` @ R2W1cs/ai_sales_manager |
+| Backend | Moataz     | Gate 5 Postgres/env failure diagnosis and blockers             |
+| Date    | 2026-12-04 | Local Windows runner; Docker daemon unavailable at start of run |
