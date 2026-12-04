@@ -74,8 +74,16 @@
   },
   "auth": {
     "login": "Log In",
-    "loginTitle": "Log in to your sales workspace",
-    "loginDescription": "Manage your orders, customers, and AI-automated conversations.",
+    "loginEyebrow": "Secure workspace access",
+    "loginTitle": "Welcome back",
+    "loginDescription": "Sign in to manage orders, customers, and AI-assisted conversations.",
+    "loginPanelEyebrow": "AI Sales Agent",
+    "loginPanelTitle": "Your Tunisian social-commerce command desk",
+    "loginPanelDescription": "One inbox for Instagram & Messenger, grounded answers in Derja and French, and COD orders ready for your team to confirm.",
+    "loginHighlightInbox": "Unified inbox for Instagram Direct and Messenger",
+    "loginHighlightStock": "Live stock checks before promising a size",
+    "loginHighlightCod": "COD order cards prepared for human confirmation",
+    "loginHighlightMeta": "Official Meta API + INPDP-ready posture",
     "register": "Create an Account",
     "registerTitle": "Activate your AI Sales Agent",
     "registerDescription": "Set up your store and start selling 24/7 on Instagram and Messenger.",
@@ -1211,7 +1219,7 @@
       "openInbox": "Open inbox",
       "menuOpen": "Open navigation menu",
       "menuClose": "Close navigation menu",
-      "scrollCta": "Start free"
+      "scrollCta": "Sign in"
     },
     "hero": {
       "headlinePrimary": "Your AI sales employee",
@@ -1219,6 +1227,7 @@
       "headlineAccent": "social commerce in Tunisia",
       "subheadline": "Turn Instagram & Messenger conversations into confirmed orders, 24/7 in Derja and French.",
       "ctaPrimary": "Start free",
+      "ctaLogin": "Sign in",
       "ctaPrimaryAuth": "Go to inbox",
       "ctaSecondary": "See live demo",
       "badgeMeta": "Official Meta API",
@@ -1242,7 +1251,11 @@
       "stageRightLabel": "Order Desk",
       "stageRightOrder": "Order #CMD-4082 · Pending",
       "stageRightTotal": "136 DT",
-      "stageRightAction": "Ready to confirm"
+      "stageRightAction": "Ready to confirm",
+      "previewWindowLabel": "Inbox · AI Sales Agent",
+      "previewInboxLabel": "Conversations",
+      "previewAiBadge": "AI replied",
+      "previewOrderLabel": "Order desk"
     },
     "demo": {
       "eyebrow": "Live simulation",

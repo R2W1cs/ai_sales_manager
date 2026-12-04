@@ -74,8 +74,16 @@
   },
   "auth": {
     "login": "تسجيل الدخول",
-    "loginTitle": "الدخول إلى مساحة المبيعات الخاصة بك",
-    "loginDescription": "أدِر طلبياتك وحرفاءك ومحادثاتك المؤتمتة بواسطة الذكاء الاصطناعي.",
+    "loginEyebrow": "وصول آمن لمساحة العمل",
+    "loginTitle": "مرحبًا بعودتك",
+    "loginDescription": "سجّل الدخول لإدارة الطلبات والحرفاء والمحادثات بمساعدة الذكاء الاصطناعي.",
+    "loginPanelEyebrow": "AI Sales Agent",
+    "loginPanelTitle": "مكتب قيادة تجارتك الاجتماعية في تونس",
+    "loginPanelDescription": "صندوق وارد موحّد لإنستغرام وماسنجر، إجابات موثوقة بالدارجة والفرنسية، وطلبات الدفع عند الاستلام جاهزة لتأكيد فريقك.",
+    "loginHighlightInbox": "صندوق وارد موحّد لإنستغرام دايركت وماسنجر",
+    "loginHighlightStock": "تحقق فوري من المخزون قبل وعد المقاس",
+    "loginHighlightCod": "بطاقات طلبات الدفع عند الاستلام جاهزة للتأكيد البشري",
+    "loginHighlightMeta": "واجهة Meta الرسمية وجاهزية متوافقة مع INPDP",
     "register": "إنشاء حساب جديد",
     "registerTitle": "تفعيل وكيل المبيعات الذكي الخاص بك",
     "registerDescription": "اضبط متجرك وابدأ في البيع على مدار الساعة 24/7 على إنستغرام وماسنجر.",
@@ -1211,7 +1219,7 @@
       "openInbox": "فتح الوارد",
       "menuOpen": "فتح قائمة التنقل",
       "menuClose": "إغلاق قائمة التنقل",
-      "scrollCta": "ابدأ مجاناً"
+      "scrollCta": "تسجيل الدخول"
     },
     "hero": {
       "headlinePrimary": "موظف المبيعات بالذكاء الاصطناعي",
@@ -1219,6 +1227,7 @@
       "headlineAccent": "التجارة الاجتماعية في تونس",
       "subheadline": "حوّل محادثات إنستغرام وميسنجر إلى طلبات مؤكدة، على مدار الساعة بالدارجة التونسية والفرنسية.",
       "ctaPrimary": "ابدأ مجاناً",
+      "ctaLogin": "تسجيل الدخول",
       "ctaPrimaryAuth": "الانتقال إلى صندوق الوارد",
       "ctaSecondary": "شاهد العرض الحي",
       "badgeMeta": "واجهة Meta الرسمية",
@@ -1242,7 +1251,11 @@
       "stageRightLabel": "مكتب الطلبات",
       "stageRightOrder": "طلب #CMD-4082 · قيد الانتظار",
       "stageRightTotal": "136 د.ت",
-      "stageRightAction": "جاهز للتأكيد"
+      "stageRightAction": "جاهز للتأكيد",
+      "previewWindowLabel": "الوارد · AI Sales Agent",
+      "previewInboxLabel": "المحادثات",
+      "previewAiBadge": "رد الذكاء الاصطناعي",
+      "previewOrderLabel": "مكتب الطلبات"
     },
     "demo": {
       "eyebrow": "محاكاة تفاعلية",

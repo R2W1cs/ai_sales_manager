@@ -74,8 +74,16 @@
   },
   "auth": {
     "login": "Connexion",
-    "loginTitle": "Connectez-vous à votre espace de vente",
-    "loginDescription": "Gérez vos commandes, clients et conversations automatisées par IA.",
+    "loginEyebrow": "Accès sécurisé à l'espace",
+    "loginTitle": "Bon retour",
+    "loginDescription": "Connectez-vous pour gérer commandes, clients et conversations assistées par IA.",
+    "loginPanelEyebrow": "AI Sales Agent",
+    "loginPanelTitle": "Le poste de commande de votre commerce social en Tunisie",
+    "loginPanelDescription": "Une boîte de réception Instagram & Messenger, des réponses ancrées en Derja et Français, et des commandes COD prêtes à confirmer.",
+    "loginHighlightInbox": "Boîte unifiée Instagram Direct et Messenger",
+    "loginHighlightStock": "Vérification stock en direct avant de promettre une taille",
+    "loginHighlightCod": "Fiches commande COD préparées pour validation humaine",
+    "loginHighlightMeta": "API officielle Meta et posture compatible INPDP",
     "register": "Créer un compte",
     "registerTitle": "Activez votre agent de vente IA",
     "registerDescription": "Démarrez avec votre assistant commercial IA en quelques clics.",
@@ -1211,7 +1219,7 @@
       "openInbox": "Ouvrir l'inbox",
       "menuOpen": "Ouvrir le menu de navigation",
       "menuClose": "Fermer le menu de navigation",
-      "scrollCta": "Commencer gratuitement"
+      "scrollCta": "Se connecter"
     },
     "hero": {
       "headlinePrimary": "L'employé de vente IA",
@@ -1219,6 +1227,7 @@
       "headlineAccent": "commerce social en Tunisie",
       "subheadline": "Transformez vos conversations Instagram & Messenger en commandes confirmées, 24/7 en Derja et Français.",
       "ctaPrimary": "Commencer gratuitement",
+      "ctaLogin": "Se connecter",
       "ctaPrimaryAuth": "Accéder à la boîte de réception",
       "ctaSecondary": "Voir la démo",
       "badgeMeta": "API Officielle Meta",
@@ -1242,7 +1251,11 @@
       "stageRightLabel": "Poste de commande",
       "stageRightOrder": "Commande #CMD-4082 · En attente",
       "stageRightTotal": "136 DT",
-      "stageRightAction": "Prêt à confirmer"
+      "stageRightAction": "Prêt à confirmer",
+      "previewWindowLabel": "Inbox · AI Sales Agent",
+      "previewInboxLabel": "Conversations",
+      "previewAiBadge": "Réponse IA",
+      "previewOrderLabel": "Bureau commande"
     },
     "demo": {
       "eyebrow": "Simulation en direct",
