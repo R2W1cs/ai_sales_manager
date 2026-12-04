@@ -1,6 +1,6 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-test.describe.configure({ mode: "serial" });
+import { setMockSessionCookie } from "./helpers/auth-cookie";
 
 const mockOwnerUser = {
   id: "user-owner-1",
@@ -185,6 +185,8 @@ test.describe("Admin Settings Flows & Governance (T-WEB-10)", () => {
       twoFactorEnabled: role === "owner" || role === "admin",
       createdAt: "2026-01-01T00:00:00.000Z",
     };
+
+    await setMockSessionCookie(page);
 
     await page.route("**/api/auth/get-session", async (route: any) => {
       await route.fulfill({

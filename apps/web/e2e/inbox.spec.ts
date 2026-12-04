@@ -1,6 +1,6 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-test.describe.configure({ mode: "serial" });
+import { setMockSessionCookie } from "./helpers/auth-cookie";
 
 const mockUser = {
   id: "user-1",
@@ -88,6 +88,8 @@ test.describe("Realtime Inbox E2E Flow (T-WEB-03)", () => {
       twoFactorEnabled: true,
       createdAt: "2026-01-01T00:00:00.000Z",
     };
+
+    await setMockSessionCookie(page);
 
     await page.route("**/api/auth/get-session", async (route) => {
       await route.fulfill({
@@ -432,7 +434,8 @@ test.describe("Realtime Inbox E2E Flow (T-WEB-03)", () => {
       .locator("button", { hasText: "Envoyer" })
       .click();
 
-    // The human message is rendered
+    // The composer clears and the human message is rendered
+    await expect(composer).toHaveValue("");
     await expect(page.getByText("Bonjour Ahmed, je prends le relais manuellement.")).toBeVisible();
 
     // Invariant: Pending draft card must be automatically dismissed
