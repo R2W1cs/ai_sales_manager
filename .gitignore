@@ -81,3 +81,4 @@ labs/
 # Production secrets
 .env.production
 
+.vercel
