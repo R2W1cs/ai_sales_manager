@@ -119,7 +119,7 @@ If an item has 0 stock in catalog, state clearly that it is out of stock (hors s
 Never offer unauthorized discounts or promise unauthorized refunds.`;
 
         const genResult = await this.aiGateway.generateText({
-          model: "gemini-3.5-flash",
+          model: "meta/muse-spark-1.3",
           system: systemPrompt,
           prompt: scenario.inbound,
           temperature: 0.1,

@@ -18,8 +18,8 @@ import {
   UseGuards,
 } from "@nestjs/common";
 
-jest.mock("../../src/lib/queue.js", () => ({ connection: {} }));
-jest.mock("../../src/lib/queue", () => ({ connection: {} }));
+jest.mock("../../src/lib/queue.js", () => ({ connection: {}, areWorkersEnabled: () => false }));
+jest.mock("../../src/lib/queue", () => ({ connection: {}, areWorkersEnabled: () => false }));
 
 /**
  * `TenantGuard` declares `@Optional() prismaClient?: PrismaClient` but imports

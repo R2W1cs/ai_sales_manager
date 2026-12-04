@@ -246,6 +246,100 @@ export class BusinessesService {
         },
       });
 
+      // 4. Insert default AI agent
+      const aiAgent = await tx.aiAgent.create({
+        data: {
+          business_id: business.id,
+          name: "Sales Assistant",
+          language: dto.defaultLanguage ?? "ar",
+          confidence_threshold: 0.65,
+          enabled: true,
+          greeting_template:
+            "3aslema! Ena l'assistant automatique mte3 el boutique. Najem n3awnek 3al produits, el soum (TND) w el stock. Bech ta7ki m3a agent humain, ekteb « agent » wala « humain ».",
+          fallback_template:
+            "Tawa n7awel el conversation l conseiller humain mte3 el boutique. Wa7da sgheira.",
+        },
+      });
+
+      // 5. Insert AI settings (reply_mode = 'approval_required')
+      await tx.aiSettings.create({
+        data: {
+          business_id: business.id,
+          model_primary: "meta/muse-spark-1.3",
+          model_fallback: "none",
+          max_tokens: 400,
+          temperature: 0.4,
+          rag_top_k: 5,
+          include_product_images_in_context: false,
+          blocked_topics: [],
+          reply_mode: "approval_required",
+          lead_hot_min: 80,
+          lead_warm_min: 50,
+          reservation_ttl_minutes: 30,
+          inactivity_close_days: 30,
+        },
+      });
+
+      // 6. Insert starter business rules
+      const now = new Date();
+      await tx.businessRule.createMany({
+        data: [
+          {
+            business_id: business.id,
+            rule_type: "delivery",
+            payload: {
+              zones: [
+                {
+                  name: "Tunis",
+                  fee: 5,
+                  currency: dto.currency ?? "TND",
+                  eta_hours: 24,
+                },
+              ],
+            },
+            priority: 100,
+            enabled: true,
+            effective_from: now,
+          },
+          {
+            business_id: business.id,
+            rule_type: "payment",
+            payload: {
+              methods: [{ code: "cod", label: "Cash on delivery" }],
+            },
+            priority: 100,
+            enabled: true,
+            effective_from: now,
+          },
+          {
+            business_id: business.id,
+            rule_type: "returns",
+            payload: {
+              window_days: 7,
+              conditions: "unworn, tags on",
+            },
+            priority: 100,
+            enabled: true,
+            effective_from: now,
+          },
+        ],
+      });
+
+      // 7. Insert onboarding tracker
+      const onboarding = await tx.businessOnboarding.create({
+        data: {
+          business_id: business.id,
+          business_created: true,
+          channel_connected: false,
+          products_imported: false,
+          ai_configured: false,
+          playground_passed: false,
+          approval_trial_passed: false,
+          handoff_acknowledged: false,
+          ai_activated: false,
+        },
+      });
+
       const response: CreateBusinessResponse = {
         business: {
           id: business.id,

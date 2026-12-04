@@ -5,20 +5,17 @@ description: Monorepo-wide multi-gate verification workflow to run after every b
 
 # `test-everything` Verification Workflow
 
-The `test-everything` workflow is the rigorous, end-to-end quality and regression verification standard for the `ai-sales-manager` project. It must be executed after implementing any backlog leaf task before calling `python3 backlog/_runner.py complete`.
+The `test-everything` workflow is the rigorous, end-to-end quality and regression verification standard for the `ai-sales-manager` project. It must be executed after implementing any GitHub Project #1 issue before opening a PR and marking the issue `In review`.
 
 ---
 
 ## 1. Quick Start
 
-Run the complete 8-gate test suite from anywhere in the repository:
+Run the complete verification suite from anywhere in the repository:
 
 ```bash
-# Recommended: Standard full test suite (all 8 gates)
+# Recommended: Standard full test suite
 pnpm test:everything
-
-# Or via backlog runner:
-python3 backlog/_runner.py test-everything
 ```
 
 ### Fast / Scoped Flags:
@@ -64,9 +61,9 @@ The workflow runs 8 deterministic gates sequentially, stopping early if any gate
 [Gate 8: React Doctor Audit (apps/web)]
 ```
 
-### Gate 1: Active Leaf `done_cmd`
+### Gate 1: Active Leaf `done_cmd` (Optional / Skipped for GitHub Issues)
 - **Tool**: `python3 backlog/_runner.py verify`
-- **Scope**: Runs the exact acceptance command defined in the card frontmatter for the active leaf (e.g. unit tests, contract checks).
+- **Scope**: Skips automatically when no local `CURSOR.md` leaf is active (the default for GitHub Project #1 workflows).
 
 ### Gate 2: Architecture Boundaries & Forbidden Addons
 - **Tools**: `python3 backlog/_runner.py check-arch` & `node scripts/check-forbidden-addons.mjs`
@@ -108,20 +105,17 @@ The workflow runs 8 deterministic gates sequentially, stopping early if any gate
 
 ---
 
-## 3. Backlog Integration Protocol
+## 3. GitHub Project Integration Protocol
 
-When working on any card in the backlog, replace manual spot-checks with `test-everything`:
+When working on any GitHub Project #1 issue via `exec-backlog`, replace manual spot-checks with `test-everything`:
 
-1. **Start Task**: `python3 backlog/_runner.py start` + `python3 backlog/_runner.py scaffold`
-2. **Implement Scope**: Edit allowlisted files only.
+1. **Claim & Branch**: Set the Project #1 issue to `In progress` and branch off `origin/main`.
+2. **Implement Scope**: Implement the issue's acceptance criteria with TDD tests.
 3. **Verify Everything**:
    ```bash
    pnpm test:everything
    ```
-4. **Complete Card**:
-   ```bash
-   python3 backlog/_runner.py complete --note "Implement <feature> + verified via test-everything"
-   ```
+4. **Open PR & Mark `In review`**: Commit with Conventional Commits, open a PR targeting `main` (`Closes #<num>`), and update Project #1 status to `In review`.
 
 ---
 

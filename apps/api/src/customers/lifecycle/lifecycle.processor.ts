@@ -11,7 +11,7 @@ import { Queue, Worker, type Job } from "bullmq";
 import type { CustomerLifecycleClassification } from "@app/shared";
 
 import { logger } from "../../lib/logger";
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import { LifecycleService, type RecomputeLifecycleResult } from "./lifecycle.service";
 
 export const CUSTOMER_LIFECYCLE_QUEUE = "customer.lifecycle";
@@ -57,6 +57,10 @@ export class LifecycleProcessor implements OnModuleInit, OnModuleDestroy {
       this.queue ??= new Queue<LifecycleJobData>(CUSTOMER_LIFECYCLE_QUEUE, {
         connection,
       });
+
+      if (!areWorkersEnabled()) {
+        return;
+      }
 
       this.worker = new Worker<LifecycleJobData>(
         CUSTOMER_LIFECYCLE_QUEUE,

@@ -5,6 +5,7 @@ import { HandoffContextSchema } from "@app/shared";
 
 import { AiGatewayService } from "../gateway/ai-gateway.service";
 import { ModelFallbackService } from "../gateway/model-fallback.service";
+import { ReplyCacheService } from "../gateway/reply-cache.service";
 import { IntentClassifierService } from "../intent/intent-classifier.service";
 import { PromptBuilderService } from "../prompts/prompt-builder.service";
 import { CatalogSearchTool } from "../tools/catalog-search.tool";
@@ -92,8 +93,8 @@ describe("AI Sales Agent core orchestrator & tool execution pipeline (T-AI-01)",
 
   const mockAiSettings = {
     business_id: businessId,
-    model_primary: "gemini-3.5-flash",
-    model_fallback: "gpt-5.6-terra",
+    model_primary: "meta/muse-spark-1.3",
+    model_fallback: "none",
     max_tokens: 400,
     temperature: 0.4,
     rag_top_k: 5,
@@ -204,6 +205,11 @@ describe("AI Sales Agent core orchestrator & tool execution pipeline (T-AI-01)",
       generateText: jest.fn().mockResolvedValue(null),
     } as unknown as AiGatewayService;
 
+    const noopReplyCache = {
+      get: jest.fn().mockResolvedValue(null),
+      set: jest.fn().mockResolvedValue(false),
+    } as unknown as ReplyCacheService;
+
     orchestratorService = new OrchestratorService(
       promptBuilder,
       catalogSearchTool,
@@ -213,6 +219,8 @@ describe("AI Sales Agent core orchestrator & tool execution pipeline (T-AI-01)",
       mockLockValidator,
       mockPrisma as unknown as PrismaClient,
       mockAiGateway,
+      undefined,
+      noopReplyCache,
     );
   });
 
@@ -263,8 +271,8 @@ describe("AI Sales Agent core orchestrator & tool execution pipeline (T-AI-01)",
     const usageRow = mockAiUsageCreated[0];
     expect(usageRow?.business_id).toBe(businessId);
     expect(usageRow?.conversation_id).toBe(conversationId);
-    expect(usageRow?.model).toBe("gemini-3.5-flash");
-    expect(usageRow?.provider).toBe("google");
+    expect(usageRow?.model).toBe("meta/muse-spark-1.3");
+    expect(usageRow?.provider).toBe("meta");
     expect(Number(usageRow?.tokens_input)).toBeGreaterThan(0);
     expect(Number(usageRow?.tokens_output)).toBeGreaterThan(0);
     expect(Number(usageRow?.estimated_cost_usd)).toBeGreaterThan(0);
@@ -464,6 +472,11 @@ describe("AI Sales Agent core orchestrator & tool execution pipeline (T-AI-01)",
       generateText: jest.fn().mockRejectedValue(new Error("provider unavailable")),
     };
     const fallback = new ModelFallbackService(gateway);
+    const noopReplyCache = {
+      get: jest.fn().mockResolvedValue(null),
+      set: jest.fn().mockResolvedValue(false),
+    } as unknown as ReplyCacheService;
+
     const configuredOrchestrator = new OrchestratorService(
       promptBuilder,
       catalogSearchTool,
@@ -474,6 +487,7 @@ describe("AI Sales Agent core orchestrator & tool execution pipeline (T-AI-01)",
       mockPrisma as unknown as PrismaClient,
       gateway as never,
       fallback,
+      noopReplyCache,
     );
 
     const result = await configuredOrchestrator.executeTurn(conversationId, "Hello", {
@@ -485,7 +499,55 @@ describe("AI Sales Agent core orchestrator & tool execution pipeline (T-AI-01)",
     expect(result.deliveryIntent).toBe("none");
     expect(result.intendedTransition?.toStatus).toBe("HUMAN_REQUIRED");
     expect(result.intendedTransition?.escalationReason).toBe("integration_failure");
-    expect(gateway.generateText).toHaveBeenCalledTimes(3);
+    expect(gateway.generateText).toHaveBeenCalledTimes(2);
+  });
+
+  it("Reply cache hit: returns cached text and skips LLM provider calls", async () => {
+    const gateway = {
+      isConfigured: jest.fn().mockReturnValue(true),
+      generateText: jest.fn().mockResolvedValue({
+        text: "should not be used",
+        model: "gemini-3.5-flash",
+        provider: "google",
+        tokensInput: 10,
+        tokensOutput: 5,
+        estimatedCostUsd: 0.001,
+      }),
+    };
+    const fallback = new ModelFallbackService(gateway);
+    const replyCache = {
+      get: jest.fn().mockResolvedValue({
+        text: "El robe noire b 89.000 TND.",
+        model: "gemini-3.5-flash",
+        provider: "google",
+        cachedAt: new Date().toISOString(),
+      }),
+      set: jest.fn().mockResolvedValue(true),
+    } as unknown as ReplyCacheService;
+
+    const cachedOrchestrator = new OrchestratorService(
+      promptBuilder,
+      catalogSearchTool,
+      stockCheckTool,
+      policyLookupTool,
+      intentClassifier,
+      mockLockValidator,
+      mockPrisma as unknown as PrismaClient,
+      gateway as never,
+      fallback,
+      replyCache,
+    );
+
+    const result = await cachedOrchestrator.executeTurn(
+      conversationId,
+      "3aslema, 9addeh el robe noire?",
+      { businessId, inboundMessageId },
+    );
+
+    expect(result.response).toContain("89.000 TND");
+    expect(gateway.generateText).not.toHaveBeenCalled();
+    expect(replyCache.get).toHaveBeenCalled();
+    expect(replyCache.set).not.toHaveBeenCalled();
   });
 
   it("Process Turn: Supports alternative processTurn direct interface", async () => {

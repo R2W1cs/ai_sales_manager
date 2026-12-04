@@ -13,6 +13,8 @@ import {
 describe("AiGatewayService & Gateway Model Routing", () => {
   describe("Model ID & Provider Resolution", () => {
     it("resolves mapped model names to canonical Vercel AI Gateway model IDs", () => {
+      expect(resolveGatewayModelId("meta/muse-spark-1.3")).toBe("meta/muse-spark-1.3");
+      expect(resolveGatewayModelId("muse-spark-1.3")).toBe("meta/muse-spark-1.3");
       expect(resolveGatewayModelId("gemini-3.5-flash")).toBe("google/gemini-2.5-flash");
       expect(resolveGatewayModelId("gpt-5.6-terra")).toBe("openai/gpt-4o");
       expect(resolveGatewayModelId("gpt-5.6-luna")).toBe("openai/gpt-4o-mini");
@@ -21,6 +23,7 @@ describe("AiGatewayService & Gateway Model Routing", () => {
     });
 
     it("handles already prefixed provider/model IDs", () => {
+      expect(resolveGatewayModelId("meta/muse-spark-1.3")).toBe("meta/muse-spark-1.3");
       expect(resolveGatewayModelId("openai/gpt-4o")).toBe("openai/gpt-4o");
       expect(resolveGatewayModelId("google/gemini-2.5-flash")).toBe("google/gemini-2.5-flash");
       expect(resolveGatewayModelId("anthropic/claude-3-5-sonnet-20241022")).toBe(
@@ -29,12 +32,14 @@ describe("AiGatewayService & Gateway Model Routing", () => {
     });
 
     it("correctly infers provider prefix for unknown model strings based on naming convention", () => {
+      expect(resolveGatewayModelId("muse-custom")).toBe("meta/muse-custom");
       expect(resolveGatewayModelId("gemini-custom")).toBe("google/gemini-custom");
       expect(resolveGatewayModelId("gpt-custom")).toBe("openai/gpt-custom");
       expect(resolveGatewayModelId("claude-custom")).toBe("anthropic/claude-custom");
     });
 
     it("resolves provider name accurately from model ID", () => {
+      expect(resolveProviderName("meta/muse-spark-1.3")).toBe("meta");
       expect(resolveProviderName("gemini-3.5-flash")).toBe("google");
       expect(resolveProviderName("gpt-5.6-terra")).toBe("openai");
       expect(resolveProviderName("claude-sonnet-5")).toBe("anthropic");
@@ -46,9 +51,14 @@ describe("AiGatewayService & Gateway Model Routing", () => {
   });
 
   describe("Model Cost Calculation", () => {
-    it("calculates Gemini pricing tier accurately ($0.075/1M input, $0.30/1M output)", () => {
+    it("calculates Muse Spark 1.3 Standard pricing tier accurately ($1.25/1M input, $4.25/1M output)", () => {
+      const cost = calculateModelCost("meta/muse-spark-1.3", 1_000_000, 1_000_000);
+      expect(cost).toBeCloseTo(1.25 + 4.25, 5);
+    });
+
+    it("calculates Gemini 2.5 Flash pricing tier accurately ($0.30/1M input, $2.50/1M output)", () => {
       const cost = calculateModelCost("gemini-3.5-flash", 1_000_000, 1_000_000);
-      expect(cost).toBeCloseTo(0.075 + 0.3, 5);
+      expect(cost).toBeCloseTo(0.3 + 2.5, 5);
     });
 
     it("calculates GPT-4o / Terra pricing tier accurately ($2.50/1M input, $10.00/1M output)", () => {

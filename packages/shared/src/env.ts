@@ -95,6 +95,7 @@ export const serverEnvSchema = z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
     PINO_PRETTY: envFlag.optional(),
+    WORKER_ENABLED: envFlag.optional(),
   })
   .check((ctx) => {
     if (ctx.value.PORT !== 4000) {

@@ -35,34 +35,48 @@ export interface AiStructuredResult<T> extends AiUsageMetadata {
 
 interface ModelDefinition {
   gatewayId: string;
-  provider: "google" | "openai" | "anthropic" | "gateway";
+  provider: "meta" | "google" | "openai" | "anthropic" | "gateway";
   costPerMillionInputUsd: number;
   costPerMillionOutputUsd: number;
 }
 
 /**
  * Pinned model definitions mapped to Vercel AI Gateway identifiers and pricing tiers
- * per docs/10_engineering/11_TECH_STACK/03-llm-routing-models.md
+ * per docs/10_engineering/11_TECH_STACK/03-llm-routing-models.md (ADR-028).
  */
 export const MODEL_REGISTRY: Record<string, ModelDefinition> = {
-  // Primary response generation model (Fast tier)
+  // Sole customer-reply writer (Standard tier: $1.25 / 1M input, $4.25 / 1M output)
+  "meta/muse-spark-1.3": {
+    gatewayId: "meta/muse-spark-1.3",
+    provider: "meta",
+    costPerMillionInputUsd: 1.25,
+    costPerMillionOutputUsd: 4.25,
+  },
+  "muse-spark-1.3": {
+    gatewayId: "meta/muse-spark-1.3",
+    provider: "meta",
+    costPerMillionInputUsd: 1.25,
+    costPerMillionOutputUsd: 4.25,
+  },
+
+  // Legacy / reference Flash tier ($0.30 / 1M input, $2.50 / 1M output)
   "gemini-3.5-flash": {
     gatewayId: "google/gemini-2.5-flash",
     provider: "google",
-    costPerMillionInputUsd: 0.075,
-    costPerMillionOutputUsd: 0.3,
+    costPerMillionInputUsd: 0.3,
+    costPerMillionOutputUsd: 2.5,
   },
   "google/gemini-3.5-flash": {
     gatewayId: "google/gemini-2.5-flash",
     provider: "google",
-    costPerMillionInputUsd: 0.075,
-    costPerMillionOutputUsd: 0.3,
+    costPerMillionInputUsd: 0.3,
+    costPerMillionOutputUsd: 2.5,
   },
   "google/gemini-2.5-flash": {
     gatewayId: "google/gemini-2.5-flash",
     provider: "google",
-    costPerMillionInputUsd: 0.075,
-    costPerMillionOutputUsd: 0.3,
+    costPerMillionInputUsd: 0.3,
+    costPerMillionOutputUsd: 2.5,
   },
 
   // Fallback 1 response generation model (Balanced tier)
@@ -158,6 +172,7 @@ export function resolveGatewayModelId(modelId: string): string {
   }
   // Default prefix heuristics if bare name provided
   const m = modelId.toLowerCase();
+  if (m.includes("muse")) return `meta/${modelId}`;
   if (m.includes("gemini")) return `google/${modelId}`;
   if (m.includes("gpt") || m.includes("text-embedding")) return `openai/${modelId}`;
   if (m.includes("claude") || m.includes("sonnet")) return `anthropic/${modelId}`;
@@ -180,6 +195,7 @@ export function resolveProviderName(modelId: string): string {
     return resolved.split("/")[0] ?? "gateway";
   }
   const m = modelId.toLowerCase();
+  if (m.includes("muse") || m.includes("meta")) return "meta";
   if (m.includes("claude") || m.includes("sonnet") || m.includes("anthropic")) return "anthropic";
   if (m.includes("gpt") || m.includes("openai")) return "openai";
   if (m.includes("gemini") || m.includes("google")) return "google";
@@ -203,8 +219,11 @@ export function calculateModelCost(
   }
 
   const m = modelId.toLowerCase();
+  if (m.includes("muse") || m.includes("meta")) {
+    return (tokensInput * 1.25 + tokensOutput * 4.25) / 1_000_000;
+  }
   if (m.includes("gemini") || m.includes("google")) {
-    return (tokensInput * 0.075 + tokensOutput * 0.3) / 1_000_000;
+    return (tokensInput * 0.3 + tokensOutput * 2.5) / 1_000_000;
   }
   if (m.includes("gpt-4o-mini") || m.includes("luna")) {
     return (tokensInput * 0.15 + tokensOutput * 0.6) / 1_000_000;
@@ -215,8 +234,8 @@ export function calculateModelCost(
   if (m.includes("claude") || m.includes("sonnet") || m.includes("anthropic")) {
     return (tokensInput * 3.0 + tokensOutput * 15.0) / 1_000_000;
   }
-  // Default baseline rate
-  return (tokensInput * 0.075 + tokensOutput * 0.3) / 1_000_000;
+  // Default baseline rate (Muse Spark 1.3 Standard)
+  return (tokensInput * 1.25 + tokensOutput * 4.25) / 1_000_000;
 }
 
 type CompatProviderName = "groq" | "orcarouter";

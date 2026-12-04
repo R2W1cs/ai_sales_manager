@@ -37,7 +37,7 @@ Inject from Secrets Manager via task `valueFrom`. Do not bake secrets into image
 
 ```
 NODE_ENV
-PORT=3000
+PORT=4000
 DATABASE_URL
 REDIS_URL
 BETTER_AUTH_SECRET
@@ -210,15 +210,17 @@ Per `business_id`, for billing and margin. Reuse existing meters; do not invent 
 
 ---
 
-## 16. Local
+## 16. Local & VPS pilot
 
-Compose: `api`, `worker`, `web`, `postgres` (pgvector), `redis`, `minio`. Seeded demo tenant. Same process split and env **names** as Fargate. Do not point local apps at staging RDS.
+Local Compose: `api`, `worker`, `web`, `postgres` (pgvector), `redis`, `minio`. Seeded demo tenant. Same process split and env **names** as Fargate. Do not point local apps at staging/prod DBs.
+
+Single-VPS pilot (`ADR-029`): `docker-compose.prod.yml` adds `caddy` for automatic TLS on `APP_DOMAIN` and `API_DOMAIN` (Meta webhooks on `https://<API_DOMAIN>/api/v1/webhooks/meta`); `scripts/deploy-vps.sh` should converge on `prisma migrate deploy` rather than `db push` for production rollouts.
 
 ---
 
-## 17. Forbidden
+## 17. Forbidden (ECS target)
 
-Vercel/Amplify (frontend or API). Separate Socket.IO ECS service. Kubernetes. EC2 app hosts. NAT Gateway (MVP). Second AWS account. RDS Proxy (MVP). Redis cluster mode / `allkeys-lru`. Sticky ALB. `migrate` on boot. AWS keys in GitHub. Public S3 or RDS. AWS WAF. CloudFront. One deployable per Nest module. Desired count 2 “for HA” before load. SQS as the job bus.
+Vercel/Amplify (frontend or API). Separate Socket.IO ECS service. Kubernetes. Raw EC2 app hosts (at ECS scale; single-VPS Compose is pilot-only per `ADR-029`). NAT Gateway (MVP). Second AWS account. RDS Proxy (MVP). Redis cluster mode / `allkeys-lru`. Sticky ALB. `migrate` on boot. AWS keys in GitHub. Public S3 or RDS. AWS WAF. CloudFront. One deployable per Nest module. Desired count 2 “for HA” before load. SQS as the job bus.
 
 ---
 

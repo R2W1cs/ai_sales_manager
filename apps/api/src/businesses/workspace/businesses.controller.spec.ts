@@ -250,8 +250,8 @@ describe("Business workspace creation (`POST /businesses`) + seed agent, ai_sett
     expect(prismaMock.aiSettings.create).toHaveBeenCalledWith({
       data: {
         business_id: businessId,
-        model_primary: "gemini-3.5-flash",
-        model_fallback: "gpt-5.6-terra",
+        model_primary: "meta/muse-spark-1.3",
+        model_fallback: "none",
         max_tokens: 400,
         temperature: 0.4,
         rag_top_k: 5,

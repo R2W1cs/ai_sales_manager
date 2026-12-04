@@ -42,8 +42,8 @@ const mockAgent = {
 
 const mockAiSettings = {
   businessId: mockBusiness.id,
-  modelPrimary: "gemini-3.5-flash",
-  modelFallback: "gpt-5.6-terra",
+  modelPrimary: "meta/muse-spark-1.3",
+  modelFallback: "none",
   maxTokens: 1000,
   temperature: 0.7,
   ragTopK: 5,

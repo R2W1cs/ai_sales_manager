@@ -2,29 +2,29 @@
 
 This section is the decision the Brain Dump left as “Primary: OpenAI.” It is now pinned for dialect **and** for tools.
 
-### 9.0 API id verification (2026-08-13)
+### 9.0 API id verification (updated 2026-12-01 per `ADR-028`)
 
-These strings are **provider API ids**, not Cursor chat slugs. Checked against first-party docs on **2026-08-13**. Do not substitute a marketing name, a ChatGPT label, or a getting-started example that drifted.
+These strings are **provider API ids**, not chat UI slugs. Do not substitute a marketing name or an unpinned snapshot.
 
-| Role                 | API id                   | First-party                                                                                                                                 | Notes                                                                                                                      |
-| -------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Primary reply        | `gemini-3.5-flash`       | [Gemini 3.5 Flash](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash) — model code `gemini-3.5-flash`, stable, function calling | Google getting-started may show `gemini-3.6-flash`. **Do not auto-upgrade.** New Flash ids need a golden-set pass (OQ-48). |
-| Fallback 1           | `gpt-5.6-terra`          | [OpenAI Models](https://developers.openai.com/api/docs/models)                                                                              | Balanced tier.                                                                                                             |
-| Fallback 2           | `claude-sonnet-5`        | [Claude Sonnet 5](https://docs.anthropic.com/en/docs/about-claude/models/whats-new-sonnet-5)                                                | Dateless id is the pinned snapshot for this generation.                                                                    |
-| Classifier / summary | `gpt-5.6-luna`           | OpenAI Models                                                                                                                               | High-volume / cheap tier.                                                                                                  |
-| Embeddings           | `text-embedding-3-small` | OpenAI embeddings                                                                                                                           | 1536-d; do not use `large` until NFR-PERF-06 fails.                                                                        |
+| Role                             | API id                                | First-party                                                                                                                                                 | Notes                                                                                                                               |
+| -------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Primary reply (sole writer)      | `meta/muse-spark-1.3` (Standard tier) | [Meta Pricing](https://dev.meta.ai/docs/pricing-rate-limits) · [Vercel AI Gateway](https://vercel.com/changelog/muse-spark-1-3-now-available-on-ai-gateway) | Sole customer-facing reply writer. Must use **Standard** tier (not Contributor) so customer PII/orders are not used for training.   |
+| Reply fallback                   | `none` (single retry → handoff)       | —                                                                                                                                                           | On transient Muse failure, retry Muse **once** within the latency budget, then escalate `HUMAN_REQUIRED`.                           |
+| Classifier / summary (ambiguous) | `gpt-5.6-luna` (`openai/gpt-4o-mini`) | [OpenAI Models](https://developers.openai.com/api/docs/models)                                                                                              | Runs only when deterministic rules do not match confidently.                                                                        |
+| Classifier challenger (offline)  | `gpt-5.4-nano`                        | [OpenAI `gpt-5.4-nano`](https://developers.openai.com/api/docs/models/gpt-5.4-nano)                                                                         | Offline / shadow-mode evaluation only (`reasoning.effort = none`); do not swap live without passing `15` §14 safety & route checks. |
+| Embeddings                       | `text-embedding-3-small`              | OpenAI embeddings                                                                                                                                           | 1536-d; behind exact/lexical SKU matching. Do not use `large` until NFR-PERF-06 fails.                                              |
 
-**Forbidden aliases (they are not our pins):**
+**Forbidden / retired aliases:**
 
-| Do not send                                                   | Why                                                         |
-| ------------------------------------------------------------- | ----------------------------------------------------------- |
-| `gpt-5.6`                                                     | Alias **routes to `gpt-5.6-sol`** (flagship price/latency). |
-| `gpt-5.6-sol`                                                 | Overkill for a 2–3 sentence DM.                             |
-| `gemini-3-flash-preview` / `gemini-3.6-flash`                 | Preview or newer Flash — not this pin.                      |
-| `claude-sonnet-4-5`, `claude-sonnet-4.5`, `claude-sonnet-4-6` | Previous generation ids.                                    |
-| Cursor names (`claude-sonnet-5-thinking-*`, etc.)             | Not provider API ids.                                       |
+| Do not send                                                   | Why                                                                                    |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `meta/muse-spark-1.3` Contributor tier                        | Opts customer/merchant chats into Meta product-improvement training (`ADR-028`).       |
+| `gpt-5.6` / `gpt-5.6-sol`                                     | Flagship price/latency; overkill for 2–3 sentence DMs.                                 |
+| `gemini-3.5-flash` / `gpt-5.6-terra` / `claude-sonnet-5`      | Superseded as default reply/fallback pins by `ADR-028` (do not use without a new ADR). |
+| `claude-sonnet-4-5`, `claude-sonnet-4.5`, `claude-sonnet-4-6` | Previous generation ids.                                                               |
+| Cursor names (`claude-sonnet-5-thinking-*`, etc.)             | Not provider API ids.                                                                  |
 
-Call options: OpenAI `reasoning.effort = none` (or `low` if `none` is unavailable). Gemini: do not enable high thinking on the DM hot path.
+Call options: OpenAI classifier/challenger `reasoning.effort = none` (or `low` if `none` is unavailable). Do not enable high thinking on the DM hot path.
 
 ### 9.1 The language problem
 
@@ -47,21 +47,20 @@ The sales agent must **understand Arabizi** and **reply in the same script** (`0
 
 **Product constraint the papers do not measure:** tool calling, structured outputs, and “never invent a price.” That is why we do **not** use a Derja-finetuned 8B as primary, and why the classifier stays on a model with excellent JSON/tools.
 
-### 9.3 Decision — split by stage
+### 9.3 Decision — split by stage (`ADR-028`)
 
-Customer-facing Derja/Arabizi is the Gemini family (only published winner on **Tunizi**). Grounding-critical structured work stays on OpenAI (TounsiBench winner’s successor, best function-calling ecosystem, Brain Dump primary provider). One extra cheap classify call is already in the pipeline (`05` §5).
+Customer-facing Derja/Arabizi/French replies use **`meta/muse-spark-1.3` (Standard tier)** as the **sole** reply writer so customer-facing behavior, grounding, and dialect adhere to one target. Intent routing uses deterministic code rules first, calling **`gpt-5.6-luna` (`openai/gpt-4o-mini`)** only on ambiguous turns (`05` §5, `15` §6). On a Muse outage, retry Muse once within the latency ceiling and otherwise hand off safely to a human — do not fall back to a second LLM writer.
 
-| Stage                                                                  | Model id                     | Provider  | Why this id                                                                                                                                                                                                                                                                                |
-| ---------------------------------------------------------------------- | ---------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Response Generator** (customer-visible reply, tool-using sales turn) | **`gemini-3.5-flash`**       | Google    | Successor of Gemini 2.5 Flash, the best published **Arabizi/Tunizi** model. Flash-class latency fits p95 < 30s. Function calling is supported. Do **not** use Pro/reasoning-heavy variants on the DM hot path.                                                                             |
-| **Fallback 1** (same stage, on Gemini error/timeout)                   | **`gpt-5.6-terra`**          | OpenAI    | Successor of GPT-4o, TounsiBench #1 for **generating** Tunisian. Terra is the cost/quality balance (`gpt-5.6-sol` is flagship price; `luna` is the cheap tier). `reasoning.effort = none` (or `low` if none unavailable) so we do not spend the latency budget on hidden chain-of-thought. |
-| **Fallback 2**                                                         | **`claude-sonnet-5`**        | Anthropic | Verified API id (§9.0). Tunizi paper used Sonnet **4.5** as second place — 5 is the current Sonnet we call, not a guessed rename.                                                                                                                                                          |
-| **Intent classifier**                                                  | **`gpt-5.6-luna`**           | OpenAI    | JSON intent + confidence only. Cheap, structured. Not customer-visible, so Arabizi _generation_ quality does not apply; it must still **read** Arabizi (covered in golden set).                                                                                                            |
-| **Conversation summary** (handoff briefing)                            | **`gpt-5.6-luna`**           | OpenAI    | Small/fast, as specified in `05` §16. Template fallback if it fails.                                                                                                                                                                                                                       |
-| **Embeddings**                                                         | **`text-embedding-3-small`** | OpenAI    | 1536 dimensions; pgvector index size and NFR-PERF-06. Do not use `large` until recall is proven insufficient.                                                                                                                                                                              |
-| **AI suggestions** (staff drafts)                                      | Same as Response Generator   | —         | Same guardrails, same dialect. Billed in `ai_usage`.                                                                                                                                                                                                                                       |
+| Stage                                                                  | Model id                     | Provider        | Why this id                                                                                                                                                                       |
+| ---------------------------------------------------------------------- | ---------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Response Generator** (customer-visible reply, tool-using sales turn) | **`meta/muse-spark-1.3`**    | Meta (Standard) | Sole customer-reply writer (`$1.25` in / `$4.25` out / `$0.15` cached per 1M tokens). Standard tier keeps live customer chats out of model training.                              |
+| **Fallback** (on Muse transient error/timeout)                         | **None (1 retry → handoff)** | —               | Retry Muse once for eligible transient failures within the turn time budget; otherwise escalate `HUMAN_REQUIRED`. Optional second writer (e.g. `gpt-5.4-mini`) is post-pilot.     |
+| **Intent classifier** (ambiguous turns behind rules)                   | **`gpt-5.6-luna`**           | OpenAI          | `openai/gpt-4o-mini` (`$0.15`/`$0.60` per 1M). Cheap, structured JSON behind deterministic rules. Challenger `gpt-5.4-nano` (`reasoning.effort = none`) tested offline in shadow. |
+| **Conversation summary** (handoff briefing)                            | **`gpt-5.6-luna`**           | OpenAI          | Small/fast, as specified in `05` §16. Template fallback if it fails.                                                                                                              |
+| **Embeddings**                                                         | **`text-embedding-3-small`** | OpenAI          | 1536 dimensions; pgvector index size and NFR-PERF-06. Exact/lexical SKU & alias matching runs before vector search.                                                               |
+| **AI suggestions** (staff drafts)                                      | Same as Response Generator   | —               | Same guardrails, same dialect. Billed in `ai_usage`.                                                                                                                              |
 
-**Do not use on customer replies:** `gpt-5.6-luna` or `gpt-4o-mini` — the Arabizi paper shows mini-class OpenAI **normalizes Tunizi to MSA**. `gpt-5.6-sol` — overkill cost/latency for a 2–3 sentence DM. Open-weight Derja models — they hallucinate facts.
+**Do not use on customer replies:** `gpt-5.6-luna` / `gpt-4o-mini` (normalizes Tunizi to MSA), `gpt-5.6-sol` (overkill cost/latency), Muse Contributor tier (training opt-in), or open-weight Derja 7B/8B models (ungrounded).
 
 ### 9.4 Defaults stored in `ai_settings`
 
@@ -69,9 +68,8 @@ Seeded per business; Owner/Admin may change **within the allow-list below**. `cu
 
 | Field                                | MVP default                               |
 | ------------------------------------ | ----------------------------------------- |
-| `model_primary`                      | `gemini-3.5-flash`                        |
-| `model_fallback`                     | `gpt-5.6-terra`                           |
-| `model_fallback_2`                   | `claude-sonnet-5`                         |
+| `model_primary`                      | `meta/muse-spark-1.3`                     |
+| `model_fallback`                     | `none` (disabled)                         |
 | `model_classifier`                   | `gpt-5.6-luna`                            |
 | `model_summary`                      | `gpt-5.6-luna`                            |
 | `embedding_model`                    | `text-embedding-3-small`                  |
@@ -82,20 +80,19 @@ Seeded per business; Owner/Admin may change **within the allow-list below**. `cu
 | `rag_top_k`                          | **5**                                     |
 | `confidence_threshold`               | **0.65**                                  |
 
-Allow-list for `model_primary` in MVP: `gemini-3.5-flash`, `gpt-5.6-terra`, `claude-sonnet-5`. Anything else is a spec change.
+Allow-list for `model_primary` in pilot: `meta/muse-spark-1.3`. Anything else is a spec change (`ADR-028`).
 
 ### 9.5 Provider failure order (Response Generator)
 
 ```
-gemini-3.5-flash
-  → timeout 15s or error
-gpt-5.6-terra
-  → timeout 15s or error
-claude-sonnet-5
-  → escalate HUMAN_REQUIRED reason=ai_timeout / integration_failure
+meta/muse-spark-1.3 (Standard)
+  → eligible transient error / timeout 15s (and elapsed < 20s)
+meta/muse-spark-1.3 (1 retry)
+  → timeout / error
+escalate HUMAN_REQUIRED reason=ai_timeout / integration_failure (optional fixed handoff message)
 ```
 
-Do not send a degraded MSA apology composed “from memory.” `05` §19.
+Do not fall back to a second LLM writer (`gpt-4o` / `claude-sonnet-5`) or send a degraded apology composed “from memory.” `05` §19.
 
 ### 9.6 SDKs and env
 
@@ -118,8 +115,10 @@ The primary model still needs an explicit contract or it will answer Arabizi in 
 
 A Derja-finetuned 8B is **not** a post-processor in MVP (extra hop, ungrounded). Revisit only if the golden set fails dialectal adherence after prompt work (OQ-47).
 
-### 9.8 Cost posture (indicative, not a quote)
+### 9.8 Cost posture (pilot baseline)
 
-Generator is Flash-class by design: high DM volume. Classifier/summary is Luna. Embeddings are `small`. `ai_usage` records provider, model id, tokens, estimated USD every call including suggestions (NFR-COST-01). If margin breaks, switch primary to `gpt-5.6-terra` only after the golden set still passes **Arabizi script-match**.
+- **Generator (`meta/muse-spark-1.3` Standard):** `$1.25` in / `$4.25` out / `$0.15` cached input per 1M tokens. This dominates variable spend (~80–90% of total pilot infra+AI cost).
+- **Primary cost lever:** Keep Muse input prompts lean (`8,000 → 5,000` tokens target) by fetching only relevant products (exact/lexical first), trimming tool payloads, and summarizing older turns into compact state before relying on prompt caching.
+- **Routing & metering:** Deterministic rules short-circuit clear messages at `$0`; `gpt-5.6-luna` (`gpt-4o-mini`, `$0.15`/`$0.60`) handles only ambiguous turns. `MODEL_REGISTRY` in `AiGatewayService` **must** carry exact current provider rates so `ai_usage` tracks real per-shop cost (including suggestions, retries, classifier, and embeddings, NFR-COST-01). Set explicit per-shop reply allowances before pilot billing.
 
 ---

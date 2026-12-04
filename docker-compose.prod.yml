@@ -66,6 +66,7 @@ services:
       S3_ENDPOINT: http://minio:9000
       TRUST_PROXY: "true"
       COOKIE_SECURE: "true"
+      WORKER_ENABLED: "false"
     depends_on:
       postgres:
         condition: service_healthy
@@ -98,6 +99,7 @@ services:
         required: false
     environment:
       NODE_ENV: production
+      WORKER_ENABLED: "true"
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ai_sales}
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://minio:9000

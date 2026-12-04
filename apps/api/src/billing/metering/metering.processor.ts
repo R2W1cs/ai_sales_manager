@@ -11,7 +11,7 @@ import { Queue, Worker, type Job, UnrecoverableError } from "bullmq";
 
 import { SyncUsageAggregatesJobDataSchema, type SyncUsageAggregatesJobData } from "@app/shared";
 
-import { connection } from "../../lib/queue";
+import { areWorkersEnabled, connection } from "../../lib/queue";
 import { MeteringService } from "./metering.service";
 
 /**
@@ -63,6 +63,10 @@ export class MeteringProcessor implements OnModuleInit, OnModuleDestroy {
           removeOnFail: 100,
         },
       });
+
+      if (!areWorkersEnabled()) {
+        return;
+      }
 
       // Register hourly repeatable cron job (0 * * * *)
       await this.setupRepeatableJob();
