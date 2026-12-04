@@ -11,38 +11,20 @@ import {
 import type { Route } from "next";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import React, { useContext, useEffect, useRef } from "react";
+import React, { useContext } from "react";
 
+import { HeroProductPreview } from "@/components/marketing/hero-product-preview";
 import { AuthContext } from "@/hooks/use-auth";
 
 export function LandingHero(): React.ReactElement {
   const t = useTranslations("marketing");
   const auth = useContext(AuthContext);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const isAuthenticated = Boolean(auth?.isAuthenticated && auth?.user);
   const workspaceHref = (auth?.user?.platformAdmin ? "/operator" : "/inbox") as Route;
-  const primaryHref = (isAuthenticated ? workspaceHref : "/register") as Route;
-  const primaryLabel = isAuthenticated ? t("hero.ctaPrimaryAuth") : t("hero.ctaPrimary");
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      video.pause();
-      return;
-    }
-
-    const handleTimeUpdate = () => {
-      if (video.duration && video.currentTime >= video.duration - 0.3) {
-        video.currentTime = 0;
-      }
-    };
-
-    video.addEventListener("timeupdate", handleTimeUpdate);
-    return () => video.removeEventListener("timeupdate", handleTimeUpdate);
-  }, []);
+  // Pilot is invite-only: unauthenticated CTAs go to login, not public registration.
+  const primaryHref = (isAuthenticated ? workspaceHref : "/login") as Route;
+  const primaryLabel = isAuthenticated ? t("hero.ctaPrimaryAuth") : t("hero.ctaLogin");
 
   const trustBadges = [
     { icon: ShieldCheck, label: t("hero.badgeMeta") },
@@ -60,9 +42,12 @@ export function LandingHero(): React.ReactElement {
 
   return (
     <section className="relative z-0 overflow-hidden bg-background">
-      {/* Exact Pikme hero-stage & hero structure */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[70%] bg-[radial-gradient(ellipse_at_top,color-mix(in_oklch,var(--primary)_14%,transparent),transparent_62%)]"
+      />
       <div className="relative z-10 flex flex-col items-center">
-        <div className="relative z-20 mx-auto flex w-full max-w-[900px] flex-col items-center px-4 pt-[122px] pb-11 text-center sm:px-7 sm:pt-[136px] sm:pb-0">
+        <div className="relative z-20 mx-auto flex w-full max-w-[900px] flex-col items-center px-4 pt-[122px] pb-10 text-center sm:px-7 sm:pt-[136px] sm:pb-12">
           <h1 className="mb-6 text-[clamp(30px,4.2vw,58px)] leading-[1.1] font-medium tracking-[-0.03em] text-foreground">
             {t("hero.headlinePrimary")}
             <br />
@@ -77,14 +62,14 @@ export function LandingHero(): React.ReactElement {
           <div className="flex w-full flex-col items-center justify-center gap-2.5 sm:w-auto sm:flex-row sm:gap-3">
             <Link
               href={primaryHref}
-              className="inline-flex w-full max-w-[320px] items-center justify-center rounded-full bg-foreground px-10 py-4 text-center text-[15px] font-medium tracking-[0.01em] text-background no-underline transition-opacity duration-300 hover:opacity-85 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:w-auto"
+              className="inline-flex w-full max-w-[320px] items-center justify-center rounded-full bg-primary px-10 py-4 text-center text-[15px] font-medium tracking-[0.01em] text-primary-foreground no-underline transition-opacity duration-300 hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:w-auto"
             >
               {primaryLabel}
             </Link>
 
             <a
               href="#demo"
-              className="inline-flex items-center justify-center gap-2 rounded-full border border-foreground/15 bg-transparent px-8 py-[15px] text-[15px] font-normal text-foreground/75 no-underline transition-colors duration-200 hover:border-foreground/30 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              className="inline-flex items-center justify-center gap-2 rounded-full border border-primary/25 bg-card/80 px-8 py-[15px] text-[15px] font-normal text-foreground/80 no-underline transition-colors duration-200 hover:border-primary/45 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             >
               <span>{t("hero.ctaSecondary")}</span>
               <ArrowRight className="size-4 rtl:rotate-180" aria-hidden="true" />
@@ -92,33 +77,7 @@ export function LandingHero(): React.ReactElement {
           </div>
         </div>
 
-        {/* Exact Pikme hero-illustration-wrap with overlapping negative margin, looping video, and 4-sided fade */}
-        <div className="relative mx-auto -mt-[60px] w-full max-w-[1400px] overflow-hidden px-0 sm:-mt-[40px] sm:px-10 lg:-mt-[110px] lg:px-5">
-          <video
-            ref={videoRef}
-            width={1920}
-            height={838}
-            className="ms-[-7.5%] block h-auto w-[115%] max-w-none rounded-lg select-none sm:ms-0 sm:w-full"
-            poster="/illustration.jpg"
-            autoPlay
-            muted
-            loop
-            playsInline
-            preload="auto"
-            aria-hidden="true"
-          >
-            <source src="/wsvideo.mp4" type="video/mp4" />
-          </video>
-
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 z-10"
-            style={{
-              background:
-                "linear-gradient(to bottom, var(--background) 0%, transparent 18%, transparent 82%, var(--background) 100%), linear-gradient(to right, var(--background) 0%, transparent 12%, transparent 88%, var(--background) 100%)",
-            }}
-          />
-        </div>
+        <HeroProductPreview />
       </div>
 
       {/* Trust pills & channel capabilities strip below the hero video */}

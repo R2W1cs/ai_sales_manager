@@ -51,11 +51,13 @@ describe("Public Marketing Landing Page UI (`/`) (T-WEB-11)", () => {
       </NextIntlClientProvider>,
     );
 
-    // Hero proposition, Pikme-style hero video, & trust badges
+    // Hero proposition, product inbox preview, & trust badges
     expect(html).toContain(frMessages.marketing.hero.headlinePrimary);
     expect(html).toContain(frMessages.marketing.hero.headlineAccent);
-    expect(html).toContain('src="/wsvideo.mp4"');
-    expect(html).toContain('poster="/illustration.jpg"');
+    expect(html).toContain(frMessages.marketing.hero.previewWindowLabel);
+    expect(html).toContain(frMessages.marketing.hero.previewOrderLabel);
+    expect(html).not.toContain('src="/wsvideo.mp4"');
+    expect(html).not.toContain('poster="/illustration.jpg"');
     expect(html).toContain(frMessages.marketing.hero.badgeMeta);
     expect(html).toContain(frMessages.marketing.hero.badgeStock);
     expect(html).toContain(frMessages.marketing.hero.badgeCod);
