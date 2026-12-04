@@ -71,12 +71,14 @@ Created by `apps/api/prisma/seed.ts` with the Maison Alyssa demo workspace.
 Run after `docker compose up`, `pnpm db:seed`, `pnpm dev`:
 
 1. Sign in at `/login` as `asma@example.com`.
-2. Confirm shell loads: inbox, pipeline, catalog, orders, analytics, playground, settings.
+2. Confirm shell loads: inbox, pipeline, **products** (catalog), analytics, playground, settings.
 3. Open a seeded handoff conversation; verify briefing and that AI is not speaking over the agent.
 4. Open playground; ask a price question; confirm a grounded catalog answer (or approval queue).
 5. Open orders pipeline; confirm a pending order is visible.
-6. Sign out; confirm guest routes (`/login`) and that session cookies clear.
+6. Sign out via the header user menu; confirm guest routes (`/login`) and that `/inbox` redirects to login.
 7. Optional: sign in as `demo@example.com` and confirm owner-only controls (billing / delete) stay hidden from Asma’s admin role.
+
+Automated coverage for steps 1–2 and 6 lives in `whole-app-asma.spec.ts` (products path is `/products`, not `/catalog`).
 
 ### 3.3 Automated whole-app suite
 
