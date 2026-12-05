@@ -52,19 +52,24 @@ export class MetaOAuthService {
       try {
         const redisUrl = env.REDIS_URL;
         if (redisUrl) {
+          // Prefer IPv4 + offline queue so OAuth state survives cold starts on Vercel/Upstash.
           this.redis = new Redis(redisUrl, {
-            lazyConnect: true,
-            maxRetriesPerRequest: 1,
-            enableOfflineQueue: false,
+            family: 4,
+            connectTimeout: 10_000,
+            maxRetriesPerRequest: 2,
+            enableOfflineQueue: true,
+            lazyConnect: false,
           });
         } else if (env.REDIS_HOST && env.REDIS_PORT) {
           this.redis = new Redis({
             host: env.REDIS_HOST,
             port: env.REDIS_PORT,
             password: env.REDIS_PASSWORD,
-            lazyConnect: true,
-            maxRetriesPerRequest: 1,
-            enableOfflineQueue: false,
+            family: 4,
+            connectTimeout: 10_000,
+            maxRetriesPerRequest: 2,
+            enableOfflineQueue: true,
+            lazyConnect: false,
           });
         }
       } catch (err) {

@@ -120,7 +120,8 @@ export class ReservationSweeperProcessor implements OnModuleInit, OnModuleDestro
       });
     } catch (err) {
       logger.error({ err }, "Could not initialize BullMQ worker for reservation sweeper");
-      if (process.env.NODE_ENV === "production") {
+      // Keep Nest listening even if Redis/BullMQ is slow or unavailable (auth must work).
+      if (process.env.NODE_ENV === "test") {
         throw err;
       }
     }
@@ -172,7 +173,8 @@ export class ReservationSweeperProcessor implements OnModuleInit, OnModuleDestro
       const schedulersQueue = this.queue as unknown as QueueWithSchedulers;
 
       const withTimeout = <T>(promise: Promise<T>): Promise<T> => {
-        const timeoutMs = process.env.NODE_ENV === "test" ? 10000 : 3000;
+        // Cold-start Redis TLS on Vercel often exceeds 3s when many queues connect in parallel.
+        const timeoutMs = process.env.NODE_ENV === "test" ? 10_000 : 15_000;
         let timer: NodeJS.Timeout;
         const timeoutPromise = new Promise<never>((_, reject) => {
           timer = setTimeout(

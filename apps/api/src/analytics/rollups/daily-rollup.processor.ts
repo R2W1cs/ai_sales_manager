@@ -128,7 +128,8 @@ export class DailyRollupProcessor implements OnModuleInit, OnModuleDestroy {
         await this.queue.close().catch(() => {});
         this.queue = null;
       }
-      if (process.env.NODE_ENV === "production" || process.env.NODE_ENV === "test") {
+      // Keep Nest listening even if Redis/BullMQ is slow or unavailable (auth must work).
+      if (process.env.NODE_ENV === "test") {
         throw err;
       }
     }
@@ -156,7 +157,8 @@ export class DailyRollupProcessor implements OnModuleInit, OnModuleDestroy {
     if (!this.queue) return;
     try {
       const withTimeout = <T>(promise: Promise<T>): Promise<T> => {
-        const timeoutMs = process.env.NODE_ENV === "test" ? 10000 : 3000;
+        // Cold-start Redis TLS on Vercel often exceeds 3s when many queues connect in parallel.
+        const timeoutMs = process.env.NODE_ENV === "test" ? 10_000 : 15_000;
         let timer: NodeJS.Timeout;
         const timeoutPromise = new Promise<never>((_, reject) => {
           timer = setTimeout(
@@ -185,8 +187,8 @@ export class DailyRollupProcessor implements OnModuleInit, OnModuleDestroy {
 
       throw new Error("BullMQ Queue does not support upsertJobScheduler API");
     } catch (err) {
+      // Non-fatal: background rollups must not take down auth/API on Redis blips.
       this.logger.error({ err }, "Failed to configure repeatable daily rollup job");
-      throw err;
     }
   }
 

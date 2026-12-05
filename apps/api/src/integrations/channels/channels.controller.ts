@@ -199,8 +199,10 @@ export class ChannelsController {
   ): Promise<void> {
     const publicAppUrl = env.PUBLIC_APP_URL || "http://localhost:3000";
 
+    const settingsChannelsUrl = `${publicAppUrl}/settings#channels`;
+
     if (!code || !state) {
-      await res.redirect(`${publicAppUrl}/integrations?meta=error`, HttpStatus.FOUND);
+      await res.redirect(`${publicAppUrl}/settings?meta=error#channels`, HttpStatus.FOUND);
       return;
     }
 
@@ -210,9 +212,16 @@ export class ChannelsController {
         state,
       });
       const channel = result.channelAccount?.channel || "messenger";
-      const targetBase = result.returnUrl || `${publicAppUrl}/integrations`;
-      const separator = targetBase.includes("?") ? "&" : "?";
-      await res.redirect(`${targetBase}${separator}meta=ok&channel=${channel}`, HttpStatus.FOUND);
+      const targetBase = result.returnUrl || settingsChannelsUrl;
+      // Preserve hash fragments: put query on the path before `#`.
+      const hashIndex = targetBase.indexOf("#");
+      const pathAndQuery = hashIndex >= 0 ? targetBase.slice(0, hashIndex) : targetBase;
+      const hash = hashIndex >= 0 ? targetBase.slice(hashIndex) : "";
+      const separator = pathAndQuery.includes("?") ? "&" : "?";
+      await res.redirect(
+        `${pathAndQuery}${separator}meta=ok&channel=${channel}${hash}`,
+        HttpStatus.FOUND,
+      );
     } catch (err: unknown) {
       this.logger.warn(`Meta browser OAuth callback error: ${String(err)}`);
       const errorObj = err as {
@@ -224,7 +233,7 @@ export class ChannelsController {
         errorObj?.message ||
         "Erreur lors de la connexion du canal.";
       await res.redirect(
-        `${publicAppUrl}/integrations?meta=error&reason=${encodeURIComponent(errorMessage)}`,
+        `${publicAppUrl}/settings?meta=error&reason=${encodeURIComponent(errorMessage)}#channels`,
         HttpStatus.FOUND,
       );
     }

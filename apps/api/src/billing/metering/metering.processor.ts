@@ -107,7 +107,8 @@ export class MeteringProcessor implements OnModuleInit, OnModuleDestroy {
       });
     } catch (err) {
       this.logger.error({ err }, "Could not initialize BullMQ worker for MeteringProcessor");
-      if (process.env.NODE_ENV === "production") {
+      // Keep Nest listening even if Redis/BullMQ is slow or unavailable (auth must work).
+      if (process.env.NODE_ENV === "test") {
         throw err;
       }
     }
@@ -156,7 +157,8 @@ export class MeteringProcessor implements OnModuleInit, OnModuleDestroy {
       const schedulersQueue = this.queue as unknown as QueueWithSchedulers;
 
       const withTimeout = <T>(promise: Promise<T>): Promise<T> => {
-        const timeoutMs = process.env.NODE_ENV === "test" ? 10000 : 3000;
+        // Cold-start Redis TLS on Vercel often exceeds 3s when many queues connect in parallel.
+        const timeoutMs = process.env.NODE_ENV === "test" ? 10_000 : 15_000;
         let timer: NodeJS.Timeout;
         const timeoutPromise = new Promise<never>((_, reject) => {
           timer = setTimeout(
@@ -237,8 +239,8 @@ export class MeteringProcessor implements OnModuleInit, OnModuleDestroy {
         },
       );
     } catch (err) {
+      // Non-fatal: metering cron must not take down auth/API on Redis blips.
       this.logger.error({ err }, "Failed to configure repeatable usage aggregates sync job");
-      throw err;
     }
   }
 

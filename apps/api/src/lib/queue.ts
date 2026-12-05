@@ -10,11 +10,15 @@ export function bullmqConnection(customUrl?: string): ConnectionOptions {
     const isTls = parsed.protocol === "rediss:";
     return {
       host: parsed.hostname,
-      port: parsed.port ? Number(parsed.port) : isTls ? 6380 : 6379,
+      // Upstash (and most managed Redis) use 6379 even with TLS — do not default to 6380.
+      port: parsed.port ? Number(parsed.port) : 6379,
       username: parsed.username ? decodeURIComponent(parsed.username) : undefined,
       password: parsed.password ? decodeURIComponent(parsed.password) : undefined,
       db: database ? Number(database) : undefined,
       tls: isTls ? {} : undefined,
+      // Prefer IPv4: Vercel/container IPv6 routes to Upstash often hang until connect timeout.
+      family: 4,
+      connectTimeout: 10_000,
       maxRetriesPerRequest: null,
     };
   }

@@ -23,13 +23,16 @@ describe("bullmqConnection", () => {
     expect(conn.password).toBe("secret");
     expect(conn.db).toBe(0);
     expect(conn.tls).toEqual({});
+    expect(conn.family).toBe(4);
+    expect(conn.connectTimeout).toBe(10_000);
     expect(conn.maxRetriesPerRequest).toBeNull();
   });
 
-  it("defaults port to 6380 for rediss:// when not explicitly specified", () => {
+  it("defaults port to 6379 for rediss:// when not explicitly specified", () => {
     const conn = bullmqConnection("rediss://secure-redis.cloud") as RedisOptions;
     expect(conn.host).toBe("secure-redis.cloud");
-    expect(conn.port).toBe(6380);
+    expect(conn.port).toBe(6379);
     expect(conn.tls).toEqual({});
+    expect(conn.family).toBe(4);
   });
 });
