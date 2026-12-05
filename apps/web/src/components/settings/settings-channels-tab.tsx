@@ -140,8 +140,16 @@ export function SettingsChannelsTab({ businessId }: SettingsChannelsTabProps): R
     }
   };
 
-  const instagramAccount = channels.find((c) => c.channel === "instagram");
-  const messengerAccount = channels.find((c) => c.channel === "messenger");
+  const pickPreferredChannel = (channel: "instagram" | "messenger") => {
+    const matches = channels.filter((c) => c.channel === channel);
+    return (
+      matches.find((c) => c.status === "active") ??
+      matches.find((c) => c.status !== "disconnected") ??
+      matches[0]
+    );
+  };
+  const instagramAccount = pickPreferredChannel("instagram");
+  const messengerAccount = pickPreferredChannel("messenger");
 
   if (isLoading) {
     return (
